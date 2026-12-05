@@ -638,7 +638,7 @@ function rawPoolSample(rng: Rng): unknown {
     case 5: return { type: `syncplay_foreign_${int(rng, 0, 50)}`, data: garbage(rng, 1) };
     case 6: return { noType: 1, type: int(rng, 0, 3) === 0 ? 5 : chance(rng, 0.5) ? null : undefined };
     case 7: { const o: Record<string, unknown> = { type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE, protocol_version: 1, your_id: 'me' }; o.group = garbage(rng, 2); return o; }
-    case 8: return chance(rng, 0.5) ? { type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG, client_time: Infinity, server_time: -1e308 } : { type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG, client_time: 1e999 };
+    case 8: return chance(rng, 0.5) ? { type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG, client_time: Infinity, server_time: -1e308 } : { type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG, client_time: Infinity };
     default: return { type: pick(rng, [...TYPES]), protocol_version: pick(rng, [1, 2, 0, '1', NaN]), ...((pick(rng, [undefined, null, 1, 'x']) ?? {}) as object) };
   }
 }
