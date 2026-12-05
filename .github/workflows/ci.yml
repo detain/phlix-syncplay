@@ -30,7 +30,13 @@ jobs:
     steps:
       # Third-party actions are SHA-pinned with a human-readable version
       # comment (estate law): a tag re-point cannot inject code into CI.
+      # fetch-depth 0: the SPEC stamp staleness tripwire (test/specDocLaw.test.ts)
+      # reads `git log -1 -- SPEC.md`; a default depth-1 clone exposes only the
+      # tip, so the tripwire convicted every push (shallow-clone false red at
+      # 82ee50a). Full history restores the gate's intended semantics.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
