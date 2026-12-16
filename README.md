@@ -57,7 +57,7 @@ npm). Pin an exact tag:
 // package.json
 {
   "dependencies": {
-    "@phlix/syncplay": "github:detain/phlix-syncplay#v0.1.10",
+    "@phlix/syncplay": "github:detain/phlix-syncplay#v0.1.11",
     "@phlix/contracts": "github:detain/phlix-contracts#v0.5.9"
   }
 }

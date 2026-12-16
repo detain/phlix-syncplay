@@ -5,6 +5,39 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-16
+
+Release-integrity cut: folds the post-v0.1.10 range. The walk
+`git log --format='%s%b' v0.1.10..HEAD | grep -oE 'S-syncplay-[0-9]+' | sort -u` carries
+six distinct `S-syncplay-*` tokens (02, 035, 28, 30, 37, 39), of which exactly one is
+campaign substance: S-syncplay-28, the dead `TIME_SYNC_PROTOCOL_VERSION` export removal
+(e6e1c3f), whose row was banked in `[Unreleased]` at the v0.1.10 cut precisely to ride
+this one. The 02 tokens are the release-chain stamp riding the three fold-currency fixes
+to the v0.1.10 entry's own text (f71bc35, a43a546, c11e3c2 — the heading-math errata,
+already embodied in the [0.1.10] section above); 30, 035, 37 and 39 are body/subject
+cross-references inside those and other range commits (the docblock-restamp precedent and
+lock-reconciliation law citations named by 82fe7dd and 82ee50a, and the row names carried
+by f71bc35) — no new steps. Hygiene and dependency rows in range: the contracts devDep
+pin `#v0.5.8` -> `#v0.5.9` (82fe7dd, dep-wave-1216), the lock-only dev-chain audit refresh
+cross-spawn 7.1.2 / minimatch 11.0.10 (82ee50a), the full-history CI checkout restoring
+the SPEC stamp tripwire's intended semantics (d29a014), the foreign lock refresh
+"updated libs" (a480f25) and a test-only literal spelling fix (97ac96c). No wire change;
+error-code registry untouched; SPEC unchanged. Semver note: S-syncplay-28 is a
+semver-visible public-API removal shipping on a patch bump because it is not wire-visible
+(RELEASE.md's minor floor rules wire-visible changes; the removed symbol was re-proven
+zero-consumer at execution estate-wide before deletion, and `framing.PROTOCOL_VERSION`
+remains the sole emit/compare authority). Packaging: `dist/` is untouched by this cut —
+the committed bytes are the lock-reproducible build landed at 82fe7dd; the build x2 at
+this cut re-derives them exactly (determinism). Dual-recipe dist aggregates at this cut
+(determinism x2, equal to committed): all-files `454a6326d4ac12f7e47b0a11eb55f1d3`,
+non-map `9d115d099e03f84b04071fbc08279799`; `phlix-syncplay.js`
+`966e5d953c5fb0b2e8ca6baf9673f124`, `.umd.cjs` `2610a1ce5dc7a1a7342993ba5d4e058b`. CI
+seat: `actions/setup-node` v7.1.0 -> v7.2.0 (`949feb2…` -> estate canon `8fccf15…`)
+folds into this commit from the dep-wave-1216 seat census. README install example
+re-anchored to this tag; its contracts line was already current at `#v0.5.9`.
+
+Changes:
+
 - S-syncplay-28: API trim — removed the dead public export
   `TIME_SYNC_PROTOCOL_VERSION` from `src/time-sync.ts` (plus its docblock, the
   `test/time-sync.test.ts` import/assertion pinning it to its own literal, and the
@@ -16,6 +49,12 @@ adheres to [Semantic Versioning](https://semver.org/).
   public-API removal riding the NEXT release cut — the `v0.1.10` tag is published and
   IMMOVABLE (its own entry names the 'IDs 01-44 minus the 28 gap'), so this row
   intentionally post-dates the tag.
+- Dependency upgrade: devDependency `@phlix/contracts` pin `#v0.5.8` -> `#v0.5.9`
+  (82fe7dd; tag object `89c42b5d`, peel `a7ec45cc`, ls-remote-verified — the union
+  byte-identical across the bump, errorCodeUnion L1/L2/L3 measure the 20-name set
+  unchanged), with the accompanying dev-chain audit refresh (82ee50a, lock-only).
+- CI: `actions/checkout` full-history fetch restoring the SPEC stamp tripwire
+  (d29a014); `actions/setup-node` seat raised to v7.2.0 canon `8fccf15…` in this cut.
 
 ## [0.1.10] - 2026-11-28
 
