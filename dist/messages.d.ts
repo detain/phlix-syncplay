@@ -569,8 +569,10 @@ export interface GroupListResponsePayload {
  * The wire's typed error-name union, re-exported from `@phlix/contracts`
  * (LW-081, review `syncplay__crossfe` finding 12). The contracts source is
  * the single definition — `src/errors.ts` `SyncPlayErrorCode` = legacy
- * SCREAMING 12 ∪ dotted twins 8 = 20 names measured at `#v0.5.8` (restamped
- * from `#v0.5.7` by S-syncplay-30; the set is identical at both pins) — and
+ * SCREAMING 12 ∪ dotted twins 8 = 20 names measured at `#v0.5.9` (restamped
+ * from `#v0.5.8` by the dep-wave-1216 pin bump, following the S-syncplay-30
+ * precedent; the set is identical at all three pins, L2 re-verified against
+ * the installed v0.5.9 catalogue) — and
  * this line is a pure TYPE re-export: it is erased at build (both JS bundles
  * stay byte-identical; `test/errorCodeUnion.test.ts` L1/L2/L3 pin that
  * lineage, the catalogue equality and the shipped `dist/messages.d.ts`).

@@ -296,7 +296,7 @@ export interface SyncPlayClientOptions {
      *
      * The union mixes TWO casing dialects: the legacy SCREAMING names (the
      * legacy 12 lead with `NOT_AUTHENTICATED`/`NOT_IN_GROUP`/`NOT_HOST`) and the
-     * dotted twins — 12 + 8 = 20 names measured at `#v0.5.8` (`messages.ts`
+     * dotted twins — 12 + 8 = 20 names measured at `#v0.5.9` (`messages.ts`
      * lineage, pinned by `test/errorCodeUnion.test.ts`). An exhaustive switch
      * covers both; a dotted/snake-only expectation is the surprise, not the
      * wire (phlix-syncplay-042).

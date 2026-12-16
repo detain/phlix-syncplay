@@ -14,9 +14,10 @@
  *    re-export carrier and never the wrong `dist/index.d.ts`
  *    (phlix-syncplay-036 — the filename drift this pin makes unfalsifiable
  *    in both directions).
- *  - The contracts devDependency pin is `github:detain/phlix-contracts#v0.5.8`
- *    (phlix-syncplay-060; bumped by df84236 at S-contracts-21, pinned here so
- *    silent drift reddens). The next contracts re-anchor rotates this literal
+ *  - The contracts devDependency pin is `github:detain/phlix-contracts#v0.5.9`
+ *    (phlix-syncplay-060; bumped by df84236 at S-contracts-21, rotated to
+ *    v0.5.9 by dep-wave-1216, pinned here so silent drift reddens). The next
+ *    contracts re-anchor rotates this literal
  *    IN THE SAME COMMIT as the manifest bump (df84236 precedent) — never by
  *    weakening the test.
  *  - No `engines` field is declared (SPY-S9, phlix-syncplay-038 — the full
@@ -57,11 +58,11 @@ describe('package.json manifest', () => {
     expect(comment as string).toContain('non-optional');
   });
 
-  it('pins the contracts devDependency to the #v0.5.8 era', () => {
+  it('pins the contracts devDependency to the #v0.5.9 era', () => {
     // phlix-syncplay-060: stale-pin tripwire. Rotate with the next contracts
     // bump, in the same commit.
     const devDeps = pkg.devDependencies as Record<string, string>;
-    expect(devDeps['@phlix/contracts']).toBe('github:detain/phlix-contracts#v0.5.8');
+    expect(devDeps['@phlix/contracts']).toBe('github:detain/phlix-contracts#v0.5.9');
   });
 
   it('declares no engines field', () => {

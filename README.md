@@ -58,7 +58,7 @@ npm). Pin an exact tag:
 {
   "dependencies": {
     "@phlix/syncplay": "github:detain/phlix-syncplay#v0.1.10",
-    "@phlix/contracts": "github:detain/phlix-contracts#v0.5.8"
+    "@phlix/contracts": "github:detain/phlix-contracts#v0.5.9"
   }
 }
 ```
@@ -203,10 +203,11 @@ cascade through contracts) and the pre-registry SCREAMING_SNAKE per-handler
 codes that are still sent (`NOT_HOST`, `NOT_IN_GROUP`, `NOT_AUTHENTICATED`,
 `UNKNOWN_MESSAGE`). The package re-exports the typed union
 `SyncPlayErrorCode` from `@phlix/contracts` (legacy SCREAMING 12 ∪ dotted
-twins 8 = 20 names; the set is identical at the `#v0.5.7` and `#v0.5.8` pins)
-for type-switch ergonomics — the wire field itself deliberately stays a free
-`string` (parse-don't-validate: contracts can mint codes after your build
-pins this package), and the client's `'UNKNOWN'` fallback sentinel is
+twins 8 = 20 names; the set is identical at the `#v0.5.7`, `#v0.5.8` and
+`#v0.5.9` pins) for type-switch ergonomics — the wire field itself
+deliberately stays a free `string` (parse-don't-validate: contracts can mint
+codes after your build pins this package), and the client's `'UNKNOWN'`
+fallback sentinel is
 deliberately NOT a union member.
 
 The rest of the surface: `leaveGroup()` — returns whether the LEAVE frame
