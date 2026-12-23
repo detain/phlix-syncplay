@@ -57,6 +57,18 @@ jobs:
           git diff --exit-code -- dist/
           test -z "$(git status --porcelain -- dist/)"
 
+      - name: Dist smoke test (built entry)
+        # S-sp-016 (finding syncplay-017): test/dist.test.ts imports the
+        # package BY NAME — exports map → dist/phlix-syncplay.js / .umd.cjs /
+        # index.d.ts — and pins the representative export set, the UMD
+        # PhlixSyncPlay global and the payload-type compile seam against the
+        # BUILT entry. Runs on the node-24 leg right after dist freshness is
+        # asserted, so it exercises exactly the bundle this job just rebuilt
+        # (and proved equals the committed one). The node-22 leg skips it:
+        # same dist bytes, one smoke leg is enough.
+        if: matrix.node == '24'
+        run: npm run test:run -- test/dist.test.ts
+
       - name: Audit production surface
         # The shipped artifact has ZERO runtime dependencies (files: dist, pure
         # first-party bundle), so the production surface must be clean at
