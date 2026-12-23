@@ -644,7 +644,7 @@ describe('deferred-lane era-cite + TOC currency', () => {
     const m = SPEC.match(/\*\*Document revision:\*\* (\d{4}-\d{2}-\d{2})/);
     expect(m).not.toBeNull();
     const day = 86_400_000;
-    expect(Date.parse(m![1]) + day).toBeGreaterThanOrEqual(Date.parse(last));
+    expect(Date.parse(m![1]!) + day).toBeGreaterThanOrEqual(Date.parse(last));
   });
 
   it('keeps the Contents TOC in step with the added subsections', () => {

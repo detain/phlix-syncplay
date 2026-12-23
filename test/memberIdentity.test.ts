@@ -145,10 +145,10 @@ describe('identity coupling — isHost() is keyed on the JOIN-STAMPED id', () =>
       h.client.handleIncoming(groupStateAck(REAL_ID, REAL_ID, spelling));
 
       expect(h.states).toHaveLength(1);
-      expect(h.states[0].yourId).toBe(REAL_ID);
+      expect(h.states[0]!.yourId).toBe(REAL_ID);
       expect(h.client.getMemberId()).toBe(REAL_ID);
       expect(h.client.isHost()).toBe(true);
-      expectRosterFolded(h.states[0].group, REAL_ID);
+      expectRosterFolded(h.states[0]!.group, REAL_ID);
     },
   );
 
@@ -158,9 +158,9 @@ describe('identity coupling — isHost() is keyed on the JOIN-STAMPED id', () =>
       const h = makeHarness(REAL_ID);
       h.client.handleIncoming(groupStateAck(PEER_ID, REAL_ID, spelling));
 
-      expect(h.states[0].yourId).toBe(REAL_ID);
+      expect(h.states[0]!.yourId).toBe(REAL_ID);
       expect(h.client.isHost()).toBe(false);
-      expectRosterFolded(h.states[0].group, PEER_ID);
+      expectRosterFolded(h.states[0]!.group, PEER_ID);
     },
   );
 
@@ -176,9 +176,9 @@ describe('identity coupling — isHost() is keyed on the JOIN-STAMPED id', () =>
       expect(h.client.isHost()).toBe(false);
       // The coupling is SURFACED unreconciled by design: onState hands the
       // consumer the stamped identity to assert against getMemberId().
-      expect(h.states[0].yourId).toBe(REAL_ID);
-      expect(h.states[0].yourId).not.toBe(h.client.getMemberId());
-      expectRosterFolded(h.states[0].group, REAL_ID);
+      expect(h.states[0]!.yourId).toBe(REAL_ID);
+      expect(h.states[0]!.yourId).not.toBe(h.client.getMemberId());
+      expectRosterFolded(h.states[0]!.group, REAL_ID);
 
       // It stays false across the whole session — host election to this
       // connection cannot revive it either.
@@ -274,7 +274,7 @@ describe('identity coupling — the README example works as code', () => {
 
       // The create/join ack carries `your_id` — assert the coupling holds.
       h.client.handleIncoming(groupStateAck(REAL_ID, REAL_ID, spelling));
-      const { group, yourId } = h.states[0];
+      const { group, yourId } = h.states[0]!;
       expect(yourId).toBeDefined();
       expect(yourId).toBe(h.client.getMemberId());
       expectRosterFolded(group, REAL_ID);

@@ -1398,7 +1398,12 @@ export declare class SyncPlayClient {
      * {@link normalizeMembers}: defensive per-field coercion, nothing invented.
      * A frame WITHOUT a `queue` key (only hand-built frames omit it — both live
      * producers always emit it, possibly `[]`) yields `undefined`; the library
-     * never fabricates an empty queue for a frame that carried none.
+     * never fabricates an empty queue for a frame that carried none. Per-item
+     * optional fields are WRITE-WHEN-PRESENT (syncplay-027, S-sp-025): a field
+     * that fails its guard is left ABSENT from the model instead of being
+     * materialized with an `undefined` value, so the narrowed item mirrors the
+     * wire's honesty — the `:8804` relay carrier that omits `added_at`/`added_by`
+     * yields items on which those keys simply do not exist.
      */
     private static normalizeQueue;
     /**

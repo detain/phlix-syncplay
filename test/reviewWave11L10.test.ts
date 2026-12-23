@@ -347,7 +347,7 @@ describe('LW-049 — handleIncoming mirrors the server protocol_version value la
       } as unknown as RawMessage);
       expect(h.client.getGroup()).toBeNull();
       expect(h.drops).toHaveLength(1);
-      expect(h.drops[0].reason).toBe('malformed');
+      expect(h.drops[0]!.reason).toBe('malformed');
     });
     it(`refuses a canonical frame carrying ${label} — drop-reported, not applied (playback)`, () => {
       const h = makeHarness();
@@ -363,7 +363,7 @@ describe('LW-049 — handleIncoming mirrors the server protocol_version value la
       } as RawMessage);
       expect(h.commands).toHaveLength(0);
       expect(h.drops).toHaveLength(1);
-      expect(h.drops[0].reason).toBe('malformed');
+      expect(h.drops[0]!.reason).toBe('malformed');
     });
   }
 
@@ -388,7 +388,7 @@ describe('LW-049 — handleIncoming mirrors the server protocol_version value la
     } as RawMessage);
     expect(h.client.getGroup()).toBeNull();
     expect(h.drops).toHaveLength(1);
-    expect(h.drops[0].reason).toBe('malformed');
+    expect(h.drops[0]!.reason).toBe('malformed');
   });
 
   it('the floor binds at 1: the exact current stamp is applied (holding boundary)', () => {
@@ -447,7 +447,7 @@ describe('LW-050 — implausible server_time magnitudes take the clock-estimate 
       } as RawMessage);
       // Fallback = getSynchronizedTime() with an empty sync window at now=1000.
       expect(h.commands).toEqual([{ type: 'play', position: 5000, serverTime: 1000 }]);
-      expect(h.commands[0].serverTime).not.toBe(preWave);
+      expect(h.commands[0]!.serverTime).not.toBe(preWave);
     });
   }
 

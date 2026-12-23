@@ -163,7 +163,7 @@ describe('SyncPlayClient — handleIncoming group_state', () => {
     h.client.handleIncoming(groupStateMessage('host1', 'me'));
 
     expect(h.states).toHaveLength(1);
-    const { group, yourId } = h.states[0];
+    const { group, yourId } = h.states[0]!;
     expect(yourId).toBe('me');
     expect(group.group_id).toBe('sp_abc');
     expect(group.group_name).toBe('Movie Night');
@@ -217,8 +217,8 @@ describe('SyncPlayClient — time sync', () => {
     });
 
     expect(h.syncs).toHaveLength(1);
-    expect(h.syncs[0].offset).toBe(100);
-    expect(h.syncs[0].latency).toBe(0);
+    expect(h.syncs[0]!.offset).toBe(100);
+    expect(h.syncs[0]!.latency).toBe(0);
     expect(h.client.getTimeSync().getOffset()).toBe(100);
   });
 
@@ -282,7 +282,7 @@ describe('SyncPlayClient — time sync', () => {
     client.requestTimeSync();
     // Outbound half: the doubled socket saw exactly the canonical request.
     expect(h.sent).toHaveLength(1);
-    expect(h.sent[0].type).toBe('syncplay_time_sync');
+    expect(h.sent[0]!.type).toBe('syncplay_time_sync');
     // Inbound half: the unicast reply the :8097 emit builds
     // (SyncPlayManager.php:1931 @ 735dba9b — seven fields, mixed units,
     // server_time in SECONDS) rides the EXISTING handleTimeSync path; this
@@ -326,7 +326,7 @@ describe('SyncPlayClient — time sync', () => {
       message: 'The hub relay does not track server clock state; use syncplay_time_ping',
     });
     expect(h.errors).toHaveLength(1);
-    expect(h.errors[0].code).toBe('hub.protocol_unsupported');
+    expect(h.errors[0]!.code).toBe('hub.protocol_unsupported');
   });
 });
 
@@ -754,7 +754,7 @@ describe('SyncPlayClient — sync-readiness gate on outbound stamps (S-syncplay-
     h.client.handleIncoming(groupStateMessage('me', 'me'));
     h.sent.length = 0;
     h.client.sendPlay(7000); // clock 1000, zero samples → omitted
-    expect(Object.keys(h.sent[0])).not.toContain('server_time');
+    expect(Object.keys(h.sent[0]!)).not.toContain('server_time');
 
     h.client.pingTime(); // clock still 1000 → client_time 1000
     h.clock.set(1001);
@@ -913,7 +913,7 @@ describe('SyncPlayClient — handleIncoming inbound handlers', () => {
     client.handleIncoming(wire);
 
     expect(drops).toHaveLength(1);
-    expect(drops[0].reason).toBe('malformed');
+    expect(drops[0]!.reason).toBe('malformed');
     expect(client.getGroup()).toBeNull();
   });
 
@@ -1348,7 +1348,7 @@ describe('SyncPlayClient — handleGroupState edge cases', () => {
       },
     });
     const group = h.client.getGroup();
-    expect(group?.members[0].joined_at).toBe(0);
+    expect(group?.members[0]!.joined_at).toBe(0);
   });
 
   it('refuses present-but-nonsense members (S-sp-017: not-array folds no longer mint an empty roster)', () => {
@@ -1417,7 +1417,7 @@ describe('SyncPlayClient — handleTimePong edge cases', () => {
     });
     // rtt = 1001 - 1000 = 1, offset 100, accepted
     expect(h.syncs).toHaveLength(1);
-    expect(h.syncs[0].offset).toBe(100);
+    expect(h.syncs[0]!.offset).toBe(100);
   });
 
   it('SPY-S7: refuses a non-echo pong whose send time is from an older connection generation; accepts within-epoch legacy shape', () => {
@@ -1599,14 +1599,14 @@ describe('SyncPlayClient.serverTimeToMs — per-carrier wire-unit normalization 
     });
 
     expect(syncs).toHaveLength(1);
-    expect(syncs[0].serverTime).toBe(secondsStamp * 1000);
+    expect(syncs[0]!.serverTime).toBe(secondsStamp * 1000);
 
     // Pre-fix, the raw seconds stamp fed getAdjustedPosition an elapsed of
     // syncNow − 1.76e9 ≈ +56 years of ms → playhead ≈ 1.76e12. Post-fix the
     // elapsed is only the sub-second floor remainder: position + [0,1000).
     const adjusted = client
       .getTimeSync()
-      .getAdjustedPosition(5000, syncs[0].serverTime, clock.t);
+      .getAdjustedPosition(5000, syncs[0]!.serverTime, clock.t);
     expect(adjusted).toBeGreaterThanOrEqual(5000);
     expect(adjusted).toBeLessThan(6000);
   });
@@ -1660,8 +1660,8 @@ describe('SyncPlayClient — playback_sync echo carrier-pair scale law (M-SYNCPL
 
     expect(syncs).toHaveLength(2);
     // The all-ms consumer contract (SPEC §4) holds whichever producer stamped.
-    expect(syncs[0].serverTime).toBe(instantMs);
-    expect(syncs[1].serverTime).toBe(instantMs);
+    expect(syncs[0]!.serverTime).toBe(instantMs);
+    expect(syncs[1]!.serverTime).toBe(instantMs);
 
     // Age and extrapolation are carrier-indifferent: 500 ms elapsed on both
     // legs → playhead 5500 on both. A raw seconds stamp would teleport this.
@@ -1699,9 +1699,9 @@ describe('SyncPlayClient — playback_sync echo carrier-pair scale law (M-SYNCPL
       is_playing: true,
     });
 
-    expect(syncs[0].serverTime).toBe(1000);
+    expect(syncs[0]!.serverTime).toBe(1000);
     expect(
-      client.getTimeSync().getAdjustedPosition(5000, syncs[0].serverTime, clock.t),
+      client.getTimeSync().getAdjustedPosition(5000, syncs[0]!.serverTime, clock.t),
     ).toBe(5000);
   });
 });
@@ -2062,8 +2062,8 @@ describe('SyncPlayClient — handlePlaybackSync type coercion defaults', () => {
     });
 
     // Should use getSynchronizedTime() as default
-    expect(typeof syncs[0].serverTime).toBe('number');
-    expect(syncs[0].serverTime).toBe(5000); // synchronized time with no offset
+    expect(typeof syncs[0]!.serverTime).toBe('number');
+    expect(syncs[0]!.serverTime).toBe(5000); // synchronized time with no offset
   });
 });
 
@@ -2152,8 +2152,8 @@ describe('SyncPlayClient — malformed position drops (W-min123 M-SYNCPLAY-12, r
       server_time: 123,
     });
     expect(h.commands).toHaveLength(1);
-    expect(h.commands[0].type).toBe('play');
-    expect(h.commands[0].position).toBe(0);
+    expect(h.commands[0]!.type).toBe('play');
+    expect(h.commands[0]!.position).toBe(0);
   });
 });
 
@@ -2187,7 +2187,7 @@ describe('SyncPlayClient — pingTime single-flight (W-min123 M-SYNCPLAY-13, rev
     h.client.pingTime();
     const rounds = pings(h.sent);
     expect(rounds).toHaveLength(2);
-    expect(rounds[1].client_time).toBe(1050);
+    expect(rounds[1]!.client_time).toBe(1050);
   });
 
   it('a consumed pong that omits server_time still releases the slot', () => {
@@ -2379,7 +2379,7 @@ describe('SyncPlayClient — handleGroupList boundary law (producer keys + id-dr
       count: 1,
     });
 
-    expect(lists[0][0]).toEqual({
+    expect(lists[0]![0]).toEqual({
       id: 'g1',
       name: '',
       member_count: 0,
@@ -2424,7 +2424,7 @@ describe('SyncPlayClient — handleGroupList boundary law (producer keys + id-dr
     // are silent, sharing the normalizeMembers M10 precedent — no bogus frame-
     // level onFrameDropped, and never a `''`-id row.
     expect(drops).toHaveLength(0);
-    expect(lists[0].some((r) => r.id === '')).toBe(false);
+    expect(lists[0]!.some((r) => r.id === '')).toBe(false);
   });
 
   it('a fabricated-shape row (group_id/group_name) is dropped whole — its has_password never surfaces', () => {
@@ -4600,18 +4600,18 @@ describe('SyncPlayClient × startPinger — the seam drives the real ping loop (
       now: h.clock.now,
     });
     expect(pings(h.sent)).toHaveLength(1);
-    expect(pings(h.sent)[0].client_time).toBe(1000); // harness clock: integer ms (§10.1 quad)
-    expect(sched.live()[0].delayMs).toBe(PING_INTERVAL_MS);
+    expect(pings(h.sent)[0]!.client_time).toBe(1000); // harness clock: integer ms (§10.1 quad)
+    expect(sched.live()[0]!.delayMs).toBe(PING_INTERVAL_MS);
     sched.fireNext(); // spurious same-instant fire: seam predicate refuses (age 0)
     expect(pings(h.sent)).toHaveLength(1);
     h.clock.set(1000 + PING_INTERVAL_MS); // next lawful round
     sched.fireNext();
     expect(pings(h.sent)).toHaveLength(2);
-    expect(pings(h.sent)[1].client_time).toBe(31000);
+    expect(pings(h.sent)[1]!.client_time).toBe(31000);
     handle.stop();
     expect(sched.cancels).toHaveLength(1);
     h.clock.set(1000 + 2 * PING_INTERVAL_MS);
-    sched.arms[sched.arms.length - 1].cb(); // misbehaving scheduler fires a cancelled arm
+    sched.arms[sched.arms.length - 1]!.cb(); // misbehaving scheduler fires a cancelled arm
     expect(pings(h.sent)).toHaveLength(2); // the stopped seam cannot resurrect the loop
     expect(sched.arms).toHaveLength(3); // synchronous round + one re-arm per live tick, none after stop
   });
@@ -4682,7 +4682,7 @@ describe('S-sp-033 — time_sync advisory magnitude band and no-echo pong round-
     h.client.handleIncoming(advisoryFrame({ [field]: value }));
     expect(h.states).toHaveLength(0);
     expect(h.dropped).toHaveLength(1);
-    expect(h.dropped[0].reason).toBe('malformed');
+    expect(h.dropped[0]!.reason).toBe('malformed');
   });
 
   it('forwards the honest producer bytes, the band edges and a real clock skew bit-identically', () => {
@@ -4707,9 +4707,9 @@ describe('S-sp-033 — time_sync advisory magnitude band and no-echo pong round-
       driftRate: 1.0002,
       isStable: true,
     });
-    expect(h.states[3].offsetMs).toBe(-1_761_900_000_000);
-    expect(h.states[4].driftRate).toBe(0.5);
-    expect(h.states[5].driftRate).toBe(2.0);
+    expect(h.states[3]!.offsetMs).toBe(-1_761_900_000_000);
+    expect(h.states[4]!.driftRate).toBe(0.5);
+    expect(h.states[5]!.driftRate).toBe(2.0);
   });
 
   // Round-1 MAJOR-1. The advisory's `drift_rate` producer is the SERVER, not
@@ -4771,7 +4771,7 @@ describe('S-sp-033 — time_sync advisory magnitude band and no-echo pong round-
     });
     expect(h.client.getTimeSync().getSampleCount()).toBe(1);
     expect(h.syncs).toHaveLength(1);
-    expect(h.syncs[0].offset).toBe(0);
+    expect(h.syncs[0]!.offset).toBe(0);
   });
 
   it('refuses the corrupt-echo twin of the straggler (a 1e999 echo reads as absent)', () => {

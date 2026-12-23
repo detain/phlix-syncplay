@@ -362,8 +362,15 @@ export class TimeSync {
       return;
     }
 
+    // noUncheckedIndexedAccess (S-sp-025): an indexed read of a T[] is
+    // T | undefined to the checker, so the window ends are narrowed with the
+    // same guard getSampleAgeMs() already uses — the length checks above make
+    // the refusal unreachable, but the read is now honestly guarded.
     const first = recent[0];
     const last = recent[recent.length - 1];
+    if (first === undefined || last === undefined) {
+      return;
+    }
 
     const timeDelta = last.timestamp - first.timestamp;
     if (timeDelta <= 0) {

@@ -2557,18 +2557,30 @@ export class SyncPlayClient {
     // (phlix-server GroupState.php:179 @c904aa4d, @ the cites on
     // PlaybackSyncNudge),
     // and tolerance/cooldown are non-negative ms or they are not those
-    // fields. Out-of-domain drops to undefined — the same drop-the-garbage
-    // arm a non-finite value already took.
-    return {
-      drift_ms: SyncPlayClient.finiteOrUndefined(raw.drift_ms),
-      direction:
-        raw.direction === 'behind' || raw.direction === 'ahead'
-          ? raw.direction
-          : undefined,
-      suggested_rate: SyncPlayClient.nudgeRateOrUndefined(raw.suggested_rate),
-      tolerance_ms: SyncPlayClient.nonnegOrUndefined(raw.tolerance_ms),
-      cooldown_ms: SyncPlayClient.nonnegOrUndefined(raw.cooldown_ms),
-    };
+    // fields. Out-of-domain values DROP — under the S-sp-025 write-when-present
+    // law (syncplay-027) a drop leaves the key ABSENT from the model, exactly
+    // like the drop-the-garbage arm a non-finite value already took.
+    const normalized: PlaybackSyncNudge = {};
+    const driftMs = SyncPlayClient.finiteOrUndefined(raw.drift_ms);
+    if (driftMs !== undefined) {
+      normalized.drift_ms = driftMs;
+    }
+    if (raw.direction === 'behind' || raw.direction === 'ahead') {
+      normalized.direction = raw.direction;
+    }
+    const suggestedRate = SyncPlayClient.nudgeRateOrUndefined(raw.suggested_rate);
+    if (suggestedRate !== undefined) {
+      normalized.suggested_rate = suggestedRate;
+    }
+    const toleranceMs = SyncPlayClient.nonnegOrUndefined(raw.tolerance_ms);
+    if (toleranceMs !== undefined) {
+      normalized.tolerance_ms = toleranceMs;
+    }
+    const cooldownMs = SyncPlayClient.nonnegOrUndefined(raw.cooldown_ms);
+    if (cooldownMs !== undefined) {
+      normalized.cooldown_ms = cooldownMs;
+    }
+    return normalized;
   }
 
   /**
@@ -2906,12 +2918,14 @@ export class SyncPlayClient {
 
     // phlix-syncplay-008: frozen at the store — this object is handed to
     // onState and returned by getGroup() by reference, and it becomes the
-    // next fold's `previous` diff baseline.
-    this.group = SyncPlayClient.freezeGroup({
+    // next fold's `previous` diff baseline. Optional fields are stamped
+    // WRITE-WHEN-PRESENT (syncplay-027, S-sp-025): a value the boundary
+    // coercion rejected is left absent from the model, not materialized as
+    // `undefined`, so the fold mirrors the frame's honesty.
+    const folded: SyncPlayGroup = {
       group_id: groupId,
       group_name: SyncPlayClient.strOr(group.group_name, ''),
       members,
-      member_count: SyncPlayClient.finiteOrUndefined(group.member_count),
       host_id: hostId,
       current_media_id: mediaId,
       current_media_duration: duration,
@@ -2920,10 +2934,24 @@ export class SyncPlayClient {
         this.clampDuration?.duration ?? null,
       ),
       playback_state: SyncPlayClient.playbackState(group.playback_state),
-      queue: SyncPlayClient.normalizeQueue(group.queue),
-      created_at: SyncPlayClient.finiteOrUndefined(group.created_at),
-      last_activity_at: SyncPlayClient.finiteOrUndefined(group.last_activity_at),
-    });
+    };
+    const memberCount = SyncPlayClient.finiteOrUndefined(group.member_count);
+    if (memberCount !== undefined) {
+      folded.member_count = memberCount;
+    }
+    const queue = SyncPlayClient.normalizeQueue(group.queue);
+    if (queue !== undefined) {
+      folded.queue = queue;
+    }
+    const createdAt = SyncPlayClient.finiteOrUndefined(group.created_at);
+    if (createdAt !== undefined) {
+      folded.created_at = createdAt;
+    }
+    const lastActivityAt = SyncPlayClient.finiteOrUndefined(group.last_activity_at);
+    if (lastActivityAt !== undefined) {
+      folded.last_activity_at = lastActivityAt;
+    }
+    this.group = SyncPlayClient.freezeGroup(folded);
 
     // S-sp-031 (finding syncplay-038) SUPERSESSION law: an open window's
     // pending seek is dropped when THIS accepted fold's position has reached

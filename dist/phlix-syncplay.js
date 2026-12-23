@@ -214,7 +214,9 @@ var h = 5, g = 1e3, _ = 50, v = .1, y = .99, b = 1.01, x = class {
 		if (this.samples.length < 2) return;
 		let e = this.samples.slice(-5);
 		if (e.length < 2) return;
-		let t = e[0], n = e[e.length - 1], r = n.timestamp - t.timestamp;
+		let t = e[0], n = e[e.length - 1];
+		if (t === void 0 || n === void 0) return;
+		let r = n.timestamp - t.timestamp;
 		if (r <= 0) return;
 		let i = (n.offset - t.offset) / r;
 		this.driftRate = 1 + v * i / 1e3, this.driftRate = Math.min(b, Math.max(y, this.driftRate));
@@ -623,23 +625,21 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 		return n;
 	}
 	static normalizeQueue(e) {
-		if (Array.isArray(e)) return e.filter((e) => typeof e == "object" && !!e).map((e) => ({
-			media_id: typeof e.media_id == "string" ? e.media_id : "",
-			media_info: typeof e.media_info == "object" && e.media_info !== null ? e.media_info : void 0,
-			added_at: typeof e.added_at == "number" && Number.isFinite(e.added_at) ? e.added_at : void 0,
-			added_by: typeof e.added_by == "string" || e.added_by === null ? e.added_by : void 0
-		}));
+		if (Array.isArray(e)) return e.filter((e) => typeof e == "object" && !!e).map((e) => {
+			let t = { media_id: typeof e.media_id == "string" ? e.media_id : "" };
+			return typeof e.media_info == "object" && e.media_info !== null && (t.media_info = e.media_info), typeof e.added_at == "number" && Number.isFinite(e.added_at) && (t.added_at = e.added_at), (typeof e.added_by == "string" || e.added_by === null) && (t.added_by = e.added_by), t;
+		});
 	}
 	static normalizeNudge(e) {
 		if (typeof e != "object" || !e) return;
-		let n = e;
-		return {
-			drift_ms: t.finiteOrUndefined(n.drift_ms),
-			direction: n.direction === "behind" || n.direction === "ahead" ? n.direction : void 0,
-			suggested_rate: t.nudgeRateOrUndefined(n.suggested_rate),
-			tolerance_ms: t.nonnegOrUndefined(n.tolerance_ms),
-			cooldown_ms: t.nonnegOrUndefined(n.cooldown_ms)
-		};
+		let n = e, r = {}, i = t.finiteOrUndefined(n.drift_ms);
+		i !== void 0 && (r.drift_ms = i), (n.direction === "behind" || n.direction === "ahead") && (r.direction = n.direction);
+		let a = t.nudgeRateOrUndefined(n.suggested_rate);
+		a !== void 0 && (r.suggested_rate = a);
+		let o = t.nonnegOrUndefined(n.tolerance_ms);
+		o !== void 0 && (r.tolerance_ms = o);
+		let s = t.nonnegOrUndefined(n.cooldown_ms);
+		return s !== void 0 && (r.cooldown_ms = s), r;
 	}
 	static strOr(e, t) {
 		return typeof e == "string" ? e : t;
@@ -722,24 +722,28 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 		j !== null && j > 0 ? this.clampDuration = {
 			mediaId: A,
 			duration: j
-		} : (this.clampDuration === null || this.clampDuration.mediaId !== A) && (this.clampDuration = null), this.group = t.freezeGroup({
+		} : (this.clampDuration === null || this.clampDuration.mediaId !== A) && (this.clampDuration = null);
+		let M = {
 			group_id: S,
 			group_name: t.strOr(l.group_name, ""),
 			members: k,
-			member_count: t.finiteOrUndefined(l.member_count),
 			host_id: C,
 			current_media_id: A,
 			current_media_duration: j,
 			playback_position: t.clampedPosition(l.playback_position, (n = (r = this.clampDuration) == null ? void 0 : r.duration) == null ? null : n),
-			playback_state: t.playbackState(l.playback_state),
-			queue: t.normalizeQueue(l.queue),
-			created_at: t.finiteOrUndefined(l.created_at),
-			last_activity_at: t.finiteOrUndefined(l.last_activity_at)
-		});
-		let M = this.pendingSeek;
-		if (M !== null) {
+			playback_state: t.playbackState(l.playback_state)
+		}, N = t.finiteOrUndefined(l.member_count);
+		N !== void 0 && (M.member_count = N);
+		let F = t.normalizeQueue(l.queue);
+		F !== void 0 && (M.queue = F);
+		let I = t.finiteOrUndefined(l.created_at);
+		I !== void 0 && (M.created_at = I);
+		let L = t.finiteOrUndefined(l.last_activity_at);
+		L !== void 0 && (M.last_activity_at = L), this.group = t.freezeGroup(M);
+		let R = this.pendingSeek;
+		if (R !== null) {
 			let e = this.group.playback_position;
-			(M.to >= M.from ? e >= M.to : e <= M.to) && this.cancelSeekCoalescing();
+			(R.to >= R.from ? e >= R.to : e <= R.to) && this.cancelSeekCoalescing();
 		}
 		if (w === void 0 ? this.stateFoldStamp !== null && this.stateFoldStamp.groupId !== S && (this.stateFoldStamp = null) : this.stateFoldStamp = {
 			groupId: S,
@@ -747,18 +751,18 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 		}, D !== null && D.group_id === S) {
 			let e = new Set(k.map((e) => e.id));
 			for (let t of D.members) if (!e.has(t.id)) {
-				var N, F;
-				(N = (F = this.options).onMemberLeft) == null || N.call(F, {
+				var z, B;
+				(z = (B = this.options).onMemberLeft) == null || z.call(B, {
 					id: t.id,
 					name: t.name
 				});
 			}
 		}
 		(i = (a = this.options).onState) == null || i.call(a, this.group, typeof c.your_id == "string" ? c.your_id : void 0);
-		let I = c.your_id;
-		if (typeof I == "string" && I !== this.memberId) {
-			var L, R;
-			(L = (R = this.options).onIdentityMismatch) == null || L.call(R, I, this.memberId);
+		let V = c.your_id;
+		if (typeof V == "string" && V !== this.memberId) {
+			var H, U;
+			(H = (U = this.options).onIdentityMismatch) == null || H.call(U, V, this.memberId);
 		}
 	}
 	handlePlayback(e, n) {

@@ -182,7 +182,7 @@ describe('SyncPlayClient.sendSeek — coalescing throttle (M-SYNCPLAY-09)', () =
     vi.advanceTimersByTime(1); // 250 — trailing flush
     const seeks = sentSeeks(h.sent);
     expect(seeks).toHaveLength(2);
-    expect(seeks[1].to_position).toBe(9000);
+    expect(seeks[1]!.to_position).toBe(9000);
   });
 
   it('caps a sustained key-repeat (29 events over 280 ms) at 3 frames with the exact latest-wins selections', () => {
@@ -213,7 +213,7 @@ describe('SyncPlayClient.sendSeek — coalescing throttle (M-SYNCPLAY-09)', () =
     h.client.sendSeek(0, 7000);
     vi.advanceTimersByTime(250);
     const seeks = sentSeeks(h.sent);
-    expect(Object.keys(seeks[1]).sort()).toEqual(Object.keys(seeks[0]).sort());
+    expect(Object.keys(seeks[1]!).sort()).toEqual(Object.keys(seeks[0]!).sort());
   });
 
   it('the trailing send stamps server_time at flush time, not at call time', () => {
@@ -223,8 +223,8 @@ describe('SyncPlayClient.sendSeek — coalescing throttle (M-SYNCPLAY-09)', () =
     h.clock.set(1120); // wall clock moves inside the window
     vi.advanceTimersByTime(250); // flush happens "now"
     const seeks = sentSeeks(h.sent);
-    expect(seeks[1].server_time).toBe(1120);
-    expect(seeks[0].server_time).toBe(1000);
+    expect(seeks[1]!.server_time).toBe(1120);
+    expect(seeks[0]!.server_time).toBe(1000);
   });
 
   it('leaveGroup during the window cancels the pending trailing send', () => {
@@ -430,7 +430,7 @@ describe('SyncPlayClient — remote seek landing mid coalescing window (phlix-sy
     vi.advanceTimersByTime(250);
     const seeks = sentSeeks(h.sent);
     expect(seeks).toHaveLength(2); // the echo cancelled nothing
-    expect(seeks[1].to_position).toBe(7000); // latest-wins local pending survived
+    expect(seeks[1]!.to_position).toBe(7000); // latest-wins local pending survived
     expect(h.events.map((e) => e.kind)).toEqual(['send', 'send']);
   });
 
@@ -448,7 +448,7 @@ describe('SyncPlayClient — remote seek landing mid coalescing window (phlix-sy
     vi.advanceTimersByTime(250);
     const seeks = sentSeeks(h.sent);
     expect(seeks).toHaveLength(2);
-    expect(seeks[1].to_position).toBe(7000);
+    expect(seeks[1]!.to_position).toBe(7000);
     expect(h.events.filter((e) => e.kind === 'drop')).toHaveLength(1); // no window-side drop either
   });
 
@@ -497,7 +497,7 @@ describe('SyncPlayClient — pending seek superseded by group_state position (S-
     vi.advanceTimersByTime(10_000);
     const seeks = sentSeeks(h.sent);
     expect(seeks).toHaveLength(1); // only the leading frame ever shipped
-    expect(seeks[0].to_position).toBe(5000);
+    expect(seeks[0]!.to_position).toBe(5000);
   });
 
   it('a forward pending seek is dropped when the state is PAST the target', () => {
@@ -518,7 +518,7 @@ describe('SyncPlayClient — pending seek superseded by group_state position (S-
     vi.advanceTimersByTime(10_000);
     const seeks = sentSeeks(h.sent);
     expect(seeks).toHaveLength(1);
-    expect(seeks[0].to_position).toBe(3000);
+    expect(seeks[0]!.to_position).toBe(3000);
   });
 
   it('a state still short of the target (either direction) does NOT supersede — the window flushes normally', () => {
@@ -530,7 +530,7 @@ describe('SyncPlayClient — pending seek superseded by group_state position (S-
     vi.advanceTimersByTime(250);
     const seeks = sentSeeks(h.sent);
     expect(seeks).toHaveLength(2);
-    expect(seeks[1].to_position).toBe(7000);
+    expect(seeks[1]!.to_position).toBe(7000);
   });
 
   it('the supersession drop is SILENT — no onFrameDropped fires (the frame never existed)', () => {

@@ -14,7 +14,8 @@
         "noUnusedLocals": true,
         "noUnusedParameters": true,
         "noFallthroughCasesInSwitch": true,
-        "exactOptionalPropertyTypes": false,
+        "exactOptionalPropertyTypes": true,
+        "noUncheckedIndexedAccess": true,
         "types": ["node"]
     },
     "include": ["src/**/*.ts", "src/**/*.d.ts", "test/**/*.ts"]

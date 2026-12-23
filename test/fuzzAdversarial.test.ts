@@ -789,7 +789,7 @@ describe('S-syncplay-40 adversarial fuzz harness (phlix-syncplay-051)', () => {
     // suggested_rate out of [0.9,1.1] folds to undefined but the nudge
     // OBJECT itself is still normalized and delivered (present-object law).
     expect(slice.map((e) => e.hook)).toEqual(['playbackSync', 'nudge']);
-    expect((slice[1].args[1] as Record<string, unknown>).suggested_rate).toBeUndefined();
+    expect((slice[1]!.args[1] as Record<string, unknown>).suggested_rate).toBeUndefined();
     expect(ctx.violations).toEqual([]);
   });
 
@@ -995,7 +995,7 @@ describe('S-syncplay-40 adversarial fuzz harness (phlix-syncplay-051)', () => {
       const slice = feed(h, ctx, { type: SYNCPLAY_MESSAGE_TYPES.CHAT, member_id: 'other1', member_name: 'O', message: 'hi', timestamp: stamp });
       const hooks = slice.map((e) => e.hook);
       if (hooks.join() !== 'chat') { ctx.violations.push(`c38 chat hooks=${hooks}`); continue; }
-      const got = (slice[0].args[3] as number | undefined);
+      const got = (slice[0]!.args[3] as number | undefined);
       const want = expectStamp(stamp);
       if (!Object.is(got, want)) ctx.violations.push(`c38 stamp=${String(stamp)} delivered ${String(got)} want ${String(want)}`);
     }
@@ -1012,7 +1012,7 @@ describe('S-syncplay-40 adversarial fuzz harness (phlix-syncplay-051)', () => {
       const slice = feed(h, ctx, { type: SYNCPLAY_MESSAGE_TYPES.GROUP_LIST, groups: rows });
       const hooks = slice.map((e) => e.hook);
       if (hooks.join() !== 'groupList') { ctx.violations.push(`c27 hooks=${hooks}`); continue; }
-      const out = slice[0].args[0] as Array<Record<string, unknown>>;
+      const out = slice[0]!.args[0] as Array<Record<string, unknown>>;
       const strIds = rows.filter((r) => isPlainObject(r) && typeof r.id === 'string').length;
       if (out.length !== strIds) ctx.violations.push(`c27 dropped-row count ${out.length} != string-id rows ${strIds}`);
     }
@@ -1078,7 +1078,7 @@ describe('S-syncplay-40 adversarial fuzz harness (phlix-syncplay-051)', () => {
     h.joinFold();
     const slice = feed(h, ctx, { type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE, your_id: 'ghost', group: validGroup('sp_1') });
     expect(slice.map((e) => e.hook)).toEqual(['state', 'mismatch']);
-    expect(slice[1].args).toEqual(['ghost', 'me']);
+    expect(slice[1]!.args).toEqual(['ghost', 'me']);
     expect(ctx.violations).toEqual([]);
     // seam adoption then re-fold with matching id: no more mismatch
     h.op((x) => x.client.adoptServerIdentity('ghost'));

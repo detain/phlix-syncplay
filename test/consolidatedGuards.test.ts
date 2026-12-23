@@ -65,7 +65,9 @@ function makeHarness(opts: Partial<{ seekThrottleMs: number; sendThrowsAfter: nu
     now: () => h.t.value,
     memberId: 'me',
     memberName: 'Tester',
-    seekThrottleMs: opts.seekThrottleMs,
+    // exactOptionalPropertyTypes (S-sp-025): an unset option stays ABSENT
+    // from the options bag rather than being stamped `undefined`.
+    ...(opts.seekThrottleMs !== undefined ? { seekThrottleMs: opts.seekThrottleMs } : {}),
     onFrameDropped: (reason, frame) => h.drops.push({ reason, frame }),
     onMemberLeft: (m) => {
       h.left.push(m);

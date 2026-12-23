@@ -272,10 +272,10 @@ describe('the documented delivery policy is the actual parse behavior', () => {
       is_stable: true,
     });
     expect(states).toHaveLength(1);
-    expect(states[0].serverTimeSec).toBe(EPOCH_SEC);
+    expect(states[0]!.serverTimeSec).toBe(EPOCH_SEC);
     // The ×1000 promotion would make this 1000× too LARGE for a consumer
     // comparing against its own seconds-scaled clock; §4 names it as the one
     // arm delivered unchanged.
-    expect(states[0].serverTimeSec).toBeLessThan(1e12);
+    expect(states[0]!.serverTimeSec).toBeLessThan(1e12);
   });
 });

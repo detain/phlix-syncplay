@@ -115,7 +115,7 @@ describe('M-SYNCPLAY-06 — group_state.queue is delivered, not dropped', () => 
       added_by: 'alpha',
     });
     // The delivery reaches the CALLBACK, not only the cached group.
-    expect(states[0].queue![0]!.media_id).toBe('media_43');
+    expect(states[0]!.queue![0]!.media_id).toBe('media_43');
     // Carry-through must not disturb the S416 member normalization.
     expect(group.members.map((m) => m.id).sort()).toEqual(['alpha', 'beta']);
     expect(group.playback_state).toBe('playing');

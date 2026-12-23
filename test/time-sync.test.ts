@@ -202,7 +202,7 @@ describe('TimeSync.addSample — finite-input guard (syncplay-007)', () => {
       for (let arm = 0; arm < 4; arm++) {
         const quad = [...VALID_QUAD];
         quad[arm] = bad;
-        expect(ts.addSample(quad[0], quad[1], quad[2], quad[3])).toBe(false);
+        expect(ts.addSample(quad[0]!, quad[1]!, quad[2]!, quad[3]!)).toBe(false);
         expect(ts.getSampleCount()).toBe(0);
       }
     }
@@ -896,14 +896,14 @@ describe('startPinger — consumer-owned scheduler, compliant pacing seam (phlix
     // §10.2: a connect/resume rebuilds the sync window immediately — no timer wait.
     expect(pings).toBe(1);
     expect(sched.live()).toHaveLength(1);
-    expect(sched.live()[0].delayMs).toBe(PING_INTERVAL_MS);
+    expect(sched.live()[0]!.delayMs).toBe(PING_INTERVAL_MS);
   });
 
   it('honors a custom intervalMs (the wire enforces no ping rate — §8.5)', () => {
     const sched = makeFakeScheduler();
     const clock = makeClock(1000);
     startPinger({ ...sched.scheduler, ping: () => {}, now: clock.now, intervalMs: 10000 });
-    expect(sched.live()[0].delayMs).toBe(10000);
+    expect(sched.live()[0]!.delayMs).toBe(10000);
   });
 
   it('rejects a malformed intervalMs at the boundary (fail fast)', () => {
@@ -960,7 +960,7 @@ describe('startPinger — consumer-owned scheduler, compliant pacing seam (phlix
     const clock = makeClock(1000);
     let pings = 0;
     const handle = startPinger({ ...sched.scheduler, ping: () => { pings += 1; }, now: clock.now });
-    const armed = sched.arms[0];
+    const armed = sched.arms[0]!;
     handle.stop();
     expect(sched.cancels).toHaveLength(1);
     clock.set(1000 + PING_INTERVAL_MS);
@@ -982,7 +982,7 @@ describe('startPinger — consumer-owned scheduler, compliant pacing seam (phlix
     expect([a, b]).toEqual([1, 1]);
     handleA.stop();
     clock.set(1000 + PING_INTERVAL_MS);
-    schedA.arms[0].cb(); // A is stopped: inert even if its scheduler misfires
+    schedA.arms[0]!.cb(); // A is stopped: inert even if its scheduler misfires
     expect(a).toBe(1);
     schedB.fireNext();
     expect(b).toBe(2); // B never noticed A
