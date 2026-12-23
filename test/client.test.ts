@@ -4154,9 +4154,12 @@ describe('SyncPlayClient × startPinger — the seam drives the real ping loop (
 describe('S-sp-033 — time_sync advisory magnitude band and no-echo pong round-window band (syncplay-046 / syncplay-050)', () => {
   // syncplay-046: the advisory reply's three estimator magnitudes ride the
   // nudge path's clamp-then-forward domain law — absurd finite values (1e18)
-  // have no honest producer (SPEC §4.5: the live `:8097` answer is the
-  // never-fed constants 0 / 0 / 1.0 / false) and now refuse the frame whole,
-  // exactly like the existing shape-mismatch drops.
+  // have no honest producer and now refuse the frame whole, exactly like the
+  // existing shape-mismatch drops. The bands are the PRODUCER's own bounds:
+  // `phlix-server` has fed its per-member estimator on the live ping path
+  // since `d08ceb3e` (SPEC §4.5 advisory-honesty note superseded), so the
+  // honest range is what that unclamped code can emit, not what this
+  // library's local estimator clamps its own rate into.
   const advisoryFrame = (over: Record<string, unknown>): RawMessage => ({
     type: SYNCPLAY_MESSAGE_TYPES.TIME_SYNC,
     protocol_version: 1,
@@ -4188,17 +4191,25 @@ describe('S-sp-033 — time_sync advisory magnitude band and no-echo pong round-
       // The finding's own absurd magnitude.
       ['offset_ms', 1e18],
       ['offset_ms', -1e18],
-      // One ms past the honest ceiling: the difference of two LW-050-trusted
-      // wall stamps cannot reach it, so it has no honest producer.
+      // One ms past the CHOSEN guard band documented on
+      // TIME_SYNC_OFFSET_CEILING_MS (round-1 MINOR-1: the estate's stamp-trust
+      // windows bound an honest difference at ~1.82e13, not at 4e12 — the
+      // guard sits below that deliberately, see the constant's docblock).
       ['offset_ms', 4_000_000_000_001],
       ['latency_ms', 1e18],
       ['latency_ms', -1],
       // One-way latency is a mean of `rtt / 2` over samples the estimator
-      // admitted with rtt <= MAX_ACCEPTABLE_RTT, so 1001 is already impossible.
+      // admitted with rtt <= MAX_ACCEPTABLE_RTT (1000 on BOTH producers: this
+      // library's `time-sync.ts:80` and the server's `TimeSync.php:67`), so
+      // 1001 is already impossible.
       ['latency_ms', 1001],
       ['drift_rate', 1e18],
-      ['drift_rate', 0.5],
-      ['drift_rate', 1.5],
+      // Outside the COARSE advisory guard [0.5, 2.0] — the server's own
+      // window slope is unclamped, so these are magnitude garbage, not a real
+      // clock step (an honest post-suspend NTP step is 0.983 and pinned below).
+      ['drift_rate', 0.4],
+      ['drift_rate', 3],
+      ['drift_rate', -11],
     ] as Array<[string, number]>,
   )('refuses a time_sync advisory whose %s is out of band (%p)', (field, value) => {
     const h = advisoryHarness();
@@ -4216,8 +4227,11 @@ describe('S-sp-033 — time_sync advisory magnitude band and no-echo pong round-
     // A device frozen at the epoch talking to a 2026 server is an honest
     // ~1.76e12 ms skew, NOT garbage — the band must not police real skew.
     h.client.handleIncoming(advisoryFrame({ offset_ms: -1_761_900_000_000 }));
+    // The coarse advisory drift guard's own edges are honest territory.
+    h.client.handleIncoming(advisoryFrame({ drift_rate: 0.5 }));
+    h.client.handleIncoming(advisoryFrame({ drift_rate: 2.0 }));
     expect(h.dropped).toHaveLength(0);
-    expect(h.states).toHaveLength(4);
+    expect(h.states).toHaveLength(6);
     expect(h.states[0]).toEqual({
       memberId: 'user-1',
       groupId: 'group-1',
@@ -4228,6 +4242,31 @@ describe('S-sp-033 — time_sync advisory magnitude band and no-echo pong round-
       isStable: true,
     });
     expect(h.states[3].offsetMs).toBe(-1_761_900_000_000);
+    expect(h.states[4].driftRate).toBe(0.5);
+    expect(h.states[5].driftRate).toBe(2.0);
+  });
+
+  // Round-1 MAJOR-1. The advisory's `drift_rate` producer is the SERVER, not
+  // this library: `phlix-server` `TimeSync.php:317` computes
+  // `1.0 + DRIFT_CORRECTION_FACTOR * driftRate / 1000` and applies NO
+  // `[DRIFT_RATE_MIN, DRIFT_RATE_MAX]` clamp to the property (SPEC §7 "Server
+  // clamp asymmetry", finding phlix-syncplay-019), and the estimator has been
+  // fed on the live ping path since `d08ceb3e` (`SyncPlayManager.php:1512-1518`
+  // → observeClientClock → recordClockObservation) — the SPEC §4.5
+  // "never-fed constants" premise this gate first leaned on is superseded. So
+  // the ±1% LOCAL clamp band convicted honest bytes: a member whose clock is
+  // corrected by 5 s after a suspend, seen at this library's own
+  // `PING_INTERVAL_MS = 30000` cadence, gives
+  // `1 + 0.1 * (-5000/30) / 1000 = 0.983`. Before the cure that row was dropped
+  // as `'malformed'` for the ~2.5 min the 5-sample window takes to roll it off
+  // — exactly when the consumer most needs the server's view
+  // (`phlix-mobile-client/src/syncplay/SyncPlayService.ts:973-978`).
+  it('forwards the honest post-NTP-step drift_rate the unclamped server emits (0.983 / 1.017)', () => {
+    const h = advisoryHarness();
+    h.client.handleIncoming(advisoryFrame({ drift_rate: 0.983, offset_ms: -5000 }));
+    h.client.handleIncoming(advisoryFrame({ drift_rate: 1.017, offset_ms: 5000 }));
+    expect(h.dropped).toHaveLength(0);
+    expect(h.states.map((s) => s.driftRate)).toEqual([0.983, 1.017]);
   });
 
   // syncplay-050: a no-echo (or corrupt-echo) pong is attributable to the

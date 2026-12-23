@@ -173,9 +173,11 @@ function validFrameFor(type: string, rng: Rng): Record<string, unknown> {
       // S-sp-033 fixture rotation (disclosed): the base row is the "valid
       // frame" fixture, so it must now satisfy the advisory DOMAIN gate too —
       // `drift_rate: 0.1` was always finite but has no honest producer (the
-      // server's factor is ≈1.0 and `time-sync.ts` clamps every computed rate
-      // into [DRIFT_RATE_MIN, DRIFT_RATE_MAX]). 1.0002 is the value copied
-      // from the live-producer fixtures in client.test.ts / messages.test.ts.
+      // server's factor is ≈1.0; a real post-NTP-step reading like 0.983 is
+      // honest and inside the coarse ADVISORY_DRIFT_RATE band, but a factor
+      // that far off 1.0 is a broken clock, not a drift estimate). 1.0002 is
+      // the value copied from the live-producer fixtures in client.test.ts /
+      // messages.test.ts.
       return { type, member_id: 'other1', group_id: 'sp_1', server_time: 1.7e9, offset_ms: 12, latency_ms: 40, drift_rate: 1.0002, is_stable: true };
     case SYNCPLAY_MESSAGE_TYPES.ERROR:
       return { type, error_code: 'B001', message: 'boom', details: { k: 1 } };

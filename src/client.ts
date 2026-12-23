@@ -59,8 +59,6 @@ import {
   type UnknownFrame,
 } from './messages';
 import {
-  DRIFT_RATE_MAX,
-  DRIFT_RATE_MIN,
   MAX_ACCEPTABLE_RTT,
   TimeSync,
   timePingAllowed,
@@ -577,14 +575,54 @@ const STATE_STAMP_CLOCK_STEP_TOLERANCE_MS = 2000;
 /**
  * phlix-syncplay-046 (S-sp-033): magnitude ceiling for the `time_sync`
  * advisory's `offset_ms`. FINITE is not DOMAIN — the law the nudge numerics
- * learned in CONSOLIDATED m2 — and this field is the difference of two wall
- * stamps the estate trusts (`SyncPlayClient.saneServerStamp`: epoch-ms since
- * 2001, epoch-seconds until 2096), so an honest skew — even a device frozen at
- * the epoch talking to a 2026 server, ~1.76e12 ms — lands far inside 4e12,
- * while the report's `1e18` has no producer on either carrier. Deliberately
+ * learned in CONSOLIDATED m2.
+ *
+ * This is a CHOSEN guard band, not a number the stamp-trust windows make
+ * unreachable (round-1 MINOR-1). The windows bound a stamp, never a
+ * difference: `saneServerStamp` here is open-ended above (`raw >= 1e12`) and
+ * the producer's own mirror — `phlix-server` `SyncPlayManager::clientTimeToMs()`
+ * — believes a client stamp anywhere in `[1e12, 2e13)` ms, so an apparent
+ * offset of `1.76e12 − 2e13 ≈ −1.82e13` IS arithmetically reachable from stamps
+ * the server trusts (a device clock set past ~2152). The guard sits below that
+ * on purpose: a reading of that size means the member's wall clock is set
+ * centuries off, and no consumer can apply a "server is ahead by 300 years"
+ * advisory as an ms offset — the row is refused as unusable rather than
+ * forwarded as real ms. What the band must never convict is the honest
+ * magnitude: a device frozen at the epoch talking to a 2026 server is
+ * ~1.76e12 ms and an NTP correction is seconds, both far inside 4e12, while
+ * the report's `1e18` has no producer on either carrier. Deliberately
  * absolute, not estimate-relative, same discipline as the stamp windows.
  */
 const TIME_SYNC_OFFSET_CEILING_MS = 4e12;
+
+/**
+ * phlix-syncplay-046 (S-sp-033, round-1 MAJOR-1): the COARSE magnitude guard
+ * the `time_sync` advisory's `drift_rate` must sit inside to be forwarded.
+ *
+ * These are deliberately NOT `DRIFT_RATE_MIN` / `DRIFT_RATE_MAX` (exported from
+ * `./time-sync`, and no longer imported here for exactly this reason).
+ * That ±1% band is the clamp THIS library's own estimator puts on its computed
+ * rate (`time-sync.ts:383`), and the advisory's producer never passes through
+ * it: `phlix-server` `TimeSync.php::updateDriftRate()` (`:317`) computes
+ * `1.0 + DRIFT_CORRECTION_FACTOR * driftRate / 1000` with no `min`/`max`
+ * anywhere on the property (SPEC §7 "Server clamp asymmetry", finding
+ * phlix-syncplay-019) and hands it straight to `getStatus()['drift_rate']`.
+ * Nor is the live answer a constant any more: `d08ceb3e` wired the per-member
+ * estimator into the ping path (`SyncPlayManager::observeClientClock`), so the
+ * SPEC §4.5 "never-fed constants" premise is superseded and honest bytes reach
+ * the wire. The band is therefore what that unclamped slope emits in the real
+ * world, with room: `0.5` admits a window slope of −5000 ms per second and
+ * `2.0` admits +10000 ms per second, so a member whose clock is corrected by 5
+ * s after a suspend — at this library's own `PING_INTERVAL_MS = 30000` cadence,
+ * `1 + 0.1 * (−5000/30) / 1000 = 0.983` — keeps its advisory instead of being
+ * dropped as `'malformed'` for the ~2.5 min the server's 5-sample window takes
+ * to roll the step off (which is exactly when the consumer most needs the
+ * server's view). Coarse by design: a step so large the rate itself stops
+ * being a usable clock factor (e.g. −11, an hour-long jump) is refused whole,
+ * and the member's own §5 ping/pong estimator remains the measurement path.
+ */
+const ADVISORY_DRIFT_RATE_MIN = 0.5;
+const ADVISORY_DRIFT_RATE_MAX = 2.0;
 
 export class SyncPlayClient {
   private readonly send: (_message: RawMessage) => void;
@@ -1719,9 +1757,13 @@ export class SyncPlayClient {
 
     // phlix-syncplay-050 (S-sp-033): a no-echo / corrupt-echo pong whose server
     // stamp falls OUTSIDE the round window it claims to answer is not that
-    // round's answer — refuse and COUNT it (LW-043 observability) with the live
-    // round's slot UNTOUCHED, the same law the echo-mismatch arm above applies
-    // to a straggler it can identify by its echo. This gate is PURE (it only
+    // round's answer — refuse with the live round's slot UNTOUCHED, the law the
+    // echo-mismatch arm above applies to a straggler it can identify by its
+    // echo. This arm ADDS the LW-043 count the echo arm has never had (round-1
+    // INFO-3: a refused pong is a degraded sync whether or not the echo
+    // identifies it, and counting is the better posture; the silence at the
+    // echo-mismatch return is the pre-existing gap, not this step's).
+    // This gate is PURE (it only
     // reads the frame) and it defers every frame it cannot convict — including
     // absent / non-finite / implausible t2 — to the untouched t2 arm below, so
     // M-SYNCPLAY-13's release-before-the-t2-gate ordering stands verbatim.
@@ -2836,16 +2878,17 @@ export class SyncPlayClient {
     }
     // phlix-syncplay-046 (S-sp-033): the shape gate above proves FINITE; this
     // one proves DOMAIN — the same clamp-then-forward law the nudge numerics
-    // carry (CONSOLIDATED m2: "`FINITE` is not `DOMAIN`"). The bands are the
-    // estate's OWN honest-producer bounds, not invented ones: `latency_ms` is
-    // a mean of `rtt / 2` over samples the estimator admitted under
-    // `MAX_ACCEPTABLE_RTT`, `drift_rate` is the multiplicative factor
-    // `time-sync.ts` clamps every computed rate into
-    // `[DRIFT_RATE_MIN, DRIFT_RATE_MAX]`, and `offset_ms` is a difference of
-    // two window-trusted wall stamps. Out-of-band values (the report's `1e18`)
-    // have NO honest producer — and SPEC §4.5 records that the live `:8097`
-    // answer is the never-fed constants 0 / 0 / 1.0 / false, so nothing on a
-    // real connection is convicted by this gate. The advisory snapshot is
+    // carry (CONSOLIDATED m2: "`FINITE` is not `DOMAIN`"). Each bound is the
+    // advisory's OWN producer's limit, not this library's local law:
+    // `latency_ms` is a mean of `rtt / 2` over samples admitted under
+    // `MAX_ACCEPTABLE_RTT` (1000 on both producers — `time-sync.ts:80` and the
+    // server's `TimeSync.php:67`), `drift_rate` rides the COARSE guard
+    // `ADVISORY_DRIFT_RATE_MIN/MAX` because the server's window slope is
+    // UNCLAMPED (`TimeSync.php:317`, SPEC §7 "Server clamp asymmetry") and the
+    // estimator has been fed on the live ping path since server `d08ceb3e`, and
+    // `offset_ms` sits inside a chosen guard band documented on
+    // `TIME_SYNC_OFFSET_CEILING_MS`. Out-of-band values (the report's `1e18`)
+    // have no honest producer. The advisory snapshot is
     // "only meaningful whole" (the law this handler already states above), so
     // an out-of-domain magnitude refuses the FRAME through the existing
     // `'malformed'` drop arm rather than forwarding a partial row the
@@ -2854,8 +2897,8 @@ export class SyncPlayClient {
       Math.abs(payload.offset_ms) > TIME_SYNC_OFFSET_CEILING_MS ||
       payload.latency_ms < 0 ||
       payload.latency_ms > MAX_ACCEPTABLE_RTT ||
-      payload.drift_rate < DRIFT_RATE_MIN ||
-      payload.drift_rate > DRIFT_RATE_MAX
+      payload.drift_rate < ADVISORY_DRIFT_RATE_MIN ||
+      payload.drift_rate > ADVISORY_DRIFT_RATE_MAX
     ) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
