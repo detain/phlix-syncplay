@@ -1926,27 +1926,104 @@ describe('SyncPlayClient — handlePlaybackSync type coercion defaults', () => {
     expect(syncs).toHaveLength(0);
   });
 
-  it('uses default is_playing when not a boolean (line 506)', () => {
+  // S-sp-026 pin rotation (finding phlix-syncplay-049, disclosed): this leg
+  // used to bless the default — `is_playing: 'yes'` delivered `isPlaying:
+  // false`, i.e. a PAUSE command to every consumer, minted from a flag no
+  // producer sends. Present-but-non-boolean now REFUSES the frame whole.
+  it('refuses a playback_sync whose is_playing is present but not a boolean', () => {
     const syncs: Array<{ memberId: string; position: number; isPlaying: boolean; serverTime: number }> = [];
+    const drops: Array<{ reason: string; frame: unknown }> = [];
     const client = new SyncPlayClient({
       send: () => {},
       now: () => 1000,
       memberId: 'me',
       onPlaybackSync: (memberId, position, isPlaying, serverTime) =>
         syncs.push({ memberId, position, isPlaying, serverTime }),
+      onFrameDropped: (reason, frame) => drops.push({ reason, frame }),
     });
 
     client.handleIncoming(groupStateMessage('host1', 'me')); // LW-044: seed the room the honest fan-out producer broadcasts into
+    for (const junk of ['yes', 1, 0, null, {}, []]) {
+      client.handleIncoming({
+        type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
+        protocol_version: 1,
+        member_id: 'host1',
+        position: 5000,
+        is_playing: junk, // present, not a boolean
+        server_time: 12345,
+      });
+    }
+
+    // The destructive default is gone: no consumer is ever told the room
+    // paused, and the refusal is reported, not silent.
+    expect(syncs).toHaveLength(0);
+    expect(drops).toHaveLength(6);
+    expect(drops.map((d) => d.reason)).toEqual([
+      'malformed',
+      'malformed',
+      'malformed',
+      'malformed',
+      'malformed',
+      'malformed',
+    ]);
+  });
+
+  // Control for the leg above: ABSENT is not malformed. A frame that never
+  // made the playing claim keeps its truthful `false` default (the fuzz
+  // corpus's second PLAYBACK_SYNC arm and every hand-built frame ride it).
+  it('still delivers a playback_sync with is_playing OMITTED — absence keeps the default', () => {
+    const syncs: Array<{ position: number; isPlaying: boolean }> = [];
+    const drops: Array<{ reason: string }> = [];
+    const client = new SyncPlayClient({
+      send: () => {},
+      now: () => 1000,
+      memberId: 'me',
+      onPlaybackSync: (_memberId, position, isPlaying) =>
+        syncs.push({ position, isPlaying }),
+      onFrameDropped: (reason) => drops.push({ reason }),
+    });
+
+    client.handleIncoming(groupStateMessage('host1', 'me'));
     client.handleIncoming({
       type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
       protocol_version: 1,
       member_id: 'host1',
       position: 5000,
-      is_playing: 'yes', // wrong type
       server_time: 12345,
     });
 
-    expect(syncs[0].isPlaying).toBe(false); // default
+    expect(drops).toHaveLength(0);
+    expect(syncs).toEqual([{ position: 5000, isPlaying: false }]);
+  });
+
+  it('refusal is per-frame, not a poisoned client — a real boolean after junk still fires', () => {
+    const syncs: Array<{ isPlaying: boolean }> = [];
+    const client = new SyncPlayClient({
+      send: () => {},
+      now: () => 1000,
+      memberId: 'me',
+      onPlaybackSync: (_memberId, _position, isPlaying) => syncs.push({ isPlaying }),
+    });
+
+    client.handleIncoming(groupStateMessage('host1', 'me'));
+    client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
+      protocol_version: 1,
+      member_id: 'host1',
+      position: 5000,
+      is_playing: 'yes',
+      server_time: 12345,
+    });
+    client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
+      protocol_version: 1,
+      member_id: 'host1',
+      position: 6000,
+      is_playing: true,
+      server_time: 12345,
+    });
+
+    expect(syncs).toEqual([{ isPlaying: true }]);
   });
 
   it('uses default server_time when not a number (line 507-508)', () => {
@@ -3186,6 +3263,61 @@ describe('SyncPlayClient — typed boundary guards (W-min124 M-SYNCPLAY-19, revi
     expect(group?.playback_state).toBe('stopped');
     expect(group?.member_count).toBeUndefined();
     expect(group?.created_at).toBeUndefined();
+  });
+
+  // phlix-syncplay-044 (S-sp-026): the two display timestamps must ride the
+  // SAME domain law `member_count` rides, so the fold can never render a
+  // garbage stamp as a garbage timestamp. The pin is SYMMETRIC by
+  // construction — both fields, the same junk values, the same verdict — and
+  // carries a finite control so the law cannot be quietly widened into
+  // dropping honest stamps.
+  it('created_at / last_activity_at share member_count\'s finiteOrUndefined law (symmetry pin)', () => {
+    const junk = ['1700000000', Number.NaN, Number.POSITIVE_INFINITY, null, undefined];
+    for (const value of junk) {
+      const h = makeHarness();
+      h.client.handleIncoming({
+        type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
+        protocol_version: 1,
+        your_id: 'me',
+        group: {
+          group_id: 'sp_abc',
+          host_id: 'host1',
+          members: [{ id: 'me', name: 'Tester' }],
+          member_count: value,
+          created_at: value,
+          last_activity_at: value,
+        },
+      });
+      const group = h.states[0]?.group;
+      expect(group).toBeDefined();
+      // One law, three fields: a non-finite claim folds to undefined on all
+      // of them, never to 0 and never to the raw junk.
+      expect([group?.member_count, group?.created_at, group?.last_activity_at]).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    }
+
+    // Control: finite stamps pass through untouched (no invented window).
+    const h = makeHarness();
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
+      protocol_version: 1,
+      your_id: 'me',
+      group: {
+        group_id: 'sp_abc',
+        host_id: 'host1',
+        members: [{ id: 'me', name: 'Tester' }],
+        member_count: 3,
+        created_at: 1700000000,
+        last_activity_at: 1700000001.5,
+      },
+    });
+    const group = h.states[0]?.group;
+    expect(group?.member_count).toBe(3);
+    expect(group?.created_at).toBe(1700000000);
+    expect(group?.last_activity_at).toBe(1700000001.5);
   });
 
   it('every canonical playback_state passes the membership guard untouched', () => {

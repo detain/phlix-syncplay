@@ -609,8 +609,8 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 	}
 	static pongServerTimeOrReject(e, n) {
 		if (t.pongRoundIsRealClock(e)) {
-			let e = t.serverTimeOrNow(n, () => NaN);
-			return Number.isNaN(e) ? null : e;
+			var r;
+			return (r = t.saneServerStamp(n)) == null ? null : r;
 		}
 		return n;
 	}
@@ -644,6 +644,9 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 	}
 	static finiteOrUndefined(e) {
 		return typeof e == "number" && Number.isFinite(e) ? e : void 0;
+	}
+	static flagOrReject(e, t) {
+		return e === void 0 ? t : typeof e == "boolean" ? e : void 0;
 	}
 	static nudgeRateOrUndefined(e) {
 		if (!(typeof e != "number" || !Number.isFinite(e) || e < .9 || e > 1.1)) return e;
@@ -832,15 +835,18 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 		(t = (n = this.options).onError) == null || t.call(n, i, a, o);
 	}
 	handleTyping(e) {
-		var t, n;
-		let r = e;
-		if (typeof r.member_id != "string") {
-			var i, a;
-			(i = (a = this.options).onFrameDropped) == null || i.call(a, "malformed", e);
+		var n, r;
+		let i = e;
+		if (typeof i.member_id != "string") {
+			var a, o;
+			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
 			return;
 		}
-		let o = typeof r.is_typing == "boolean" && r.is_typing;
-		(t = (n = this.options).onMemberTyping) == null || t.call(n, r.member_id, o);
+		let s = t.flagOrReject(i.is_typing, !1);
+		if (s === void 0) {
+			var c, l;
+			(c = (l = this.options).onFrameDropped) == null || c.call(l, "malformed", e);
+		} else (n = (r = this.options).onMemberTyping) == null || n.call(r, i.member_id, s);
 	}
 	handleChat(e) {
 		var n, r;
@@ -898,10 +904,16 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			(u = (d = this.options).onFrameDropped) == null || u.call(d, "malformed", e);
 			return;
 		}
-		let f = typeof e.is_playing == "boolean" && e.is_playing, p = t.serverTimeOrNow(e.server_time, () => this.getSynchronizedTime()), m = c === this.memberId ? t.normalizeNudge(e.nudge) : void 0;
-		if ((n = (r = this.options).onPlaybackSync) == null || n.call(r, c, l, f, p, m), m !== void 0) {
-			var h, g;
-			(h = (g = this.options).onNudge) == null || h.call(g, c, m);
+		let f = t.flagOrReject(e.is_playing, !1);
+		if (f === void 0) {
+			var p, m;
+			(p = (m = this.options).onFrameDropped) == null || p.call(m, "malformed", e);
+			return;
+		}
+		let h = t.serverTimeOrNow(e.server_time, () => this.getSynchronizedTime()), g = c === this.memberId ? t.normalizeNudge(e.nudge) : void 0;
+		if ((n = (r = this.options).onPlaybackSync) == null || n.call(r, c, l, f, h, g), g !== void 0) {
+			var _, v;
+			(_ = (v = this.options).onNudge) == null || _.call(v, c, g);
 		}
 	}
 	handleTimeSync(e) {

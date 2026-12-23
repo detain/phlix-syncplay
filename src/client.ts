@@ -2368,17 +2368,29 @@ export class SyncPlayClient {
    * every RTT bound and poisons the offset average by ~1e12 — silently, for
    * the life of the connection. On a REAL-clock round (t1 itself inside the
    * LW-050 window) t2 now rides the same consumer-bound decision every other
-   * `server_time` arm uses — {@link serverTimeOrNow} with the seconds-vs-ms
-   * scale promotion — and an out-of-window magnitude yields null: the counted
-   * rejection path (LW-043), refusing the sample WITHOUT writing state or
-   * firing a callback it shouldn't. Synthetic-era rounds (t1 < 1e9 — the
-   * ratified LW-049 fall-through territory, and every integer-ms test clock
-   * in the estate) keep the legacy finite-only behavior bit-identically.
+   * `server_time` arm uses — {@link saneServerStamp}, the accept-or-refuse
+   * half of {@link serverTimeOrNow}'s seconds-vs-ms scale promotion — and an
+   * out-of-window magnitude yields null: the counted rejection path (LW-043),
+   * refusing the sample WITHOUT writing state or firing a callback it
+   * shouldn't. Synthetic-era rounds (t1 < 1e9 — the ratified LW-049
+   * fall-through territory, and every integer-ms test clock in the estate)
+   * keep the legacy finite-only behavior bit-identically.
+   *
+   * phlix-syncplay-029 cure (S-sp-026): the decode used to route through
+   * `serverTimeOrNow` with a NaN-producing fallback and then test the result
+   * with `Number.isNaN`, which smuggled a SECOND refusal marker through a
+   * `number` channel — an in-band sentinel that is simultaneously a timestamp
+   * and "no timestamp". `null` was already the honest spelling of that verdict
+   * (both callers read it that way), so the sentinel is gone: {@link
+   * saneServerStamp} answers `undefined` one level down and this helper
+   * returns `number | null` with no NaN ever crossing a boundary. A future
+   * magnitude comparison can no longer be handed NaN and answer "false" for
+   * every window at once, which is how the 028 gate would have quietly
+   * widened itself.
    */
   private static pongServerTimeOrReject(t1: number, raw: number): number | null {
     if (SyncPlayClient.pongRoundIsRealClock(t1)) {
-      const decoded = SyncPlayClient.serverTimeOrNow(raw, () => Number.NaN);
-      return Number.isNaN(decoded) ? null : decoded;
+      return SyncPlayClient.saneServerStamp(raw) ?? null;
     }
     return raw;
   }
@@ -2489,6 +2501,34 @@ export class SyncPlayClient {
 
   private static finiteOrUndefined(value: unknown): number | undefined {
     return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  }
+
+  /**
+   * The ONE boolean-flag acceptance law for the fold handlers
+   * (phlix-syncplay-049 cure, S-sp-026). A flag key that is PRESENT must BE a
+   * boolean; `undefined` is the caller's verdict of "refuse this frame". An
+   * ABSENT flag is not malformed — it is a frame that never made the claim
+   * (both live producers always stamp theirs, so absence is hand-built/corrupt
+   * envelope territory), and it takes the caller's honest `whenAbsent` default
+   * exactly as before this step.
+   *
+   * The reason this lives in one helper is the finding's own complaint: the
+   * same coercion had TWO laws in this file. `handlePlaybackSync` read a
+   * present-but-non-boolean `is_playing` as `false`, which is not a neutral
+   * default — `false` means PAUSED, so a garbage flag DESTRUCTIVELY paused the
+   * room through `onPlaybackSync`, while `handleTyping` read the identical
+   * shape as `false` on a field where `false` is merely the quiet arm. One
+   * law, read by both arms: refuse the frame whole through the estate's
+   * `onFrameDropped('malformed')` lane (LW-044 family) rather than invent a
+   * room state no producer sent. `null` is refused on purpose: JSON carries
+   * `null` and it is not a boolean; only `undefined` is absence, which is
+   * precisely how `JSON.stringify` drops an optional key from the wire.
+   */
+  private static flagOrReject(value: unknown, whenAbsent: boolean): boolean | undefined {
+    if (value === undefined) {
+      return whenAbsent;
+    }
+    return typeof value === 'boolean' ? value : undefined;
   }
 
   /**
@@ -3035,9 +3075,19 @@ export class SyncPlayClient {
     // CONSOLIDATED m1 (review asphp MINOR-2, secnet m1): `?? false` admitted
     // `'1'` / `1` / `{}` into a typed boolean consumer. Finite-truthiness is
     // not the law here — the producers stamp a real boolean (server reads
-    // `=== true` or legacy '1', but only ever WRITES true/false), so anything
-    // that is not a boolean is a malformed frame and reads as false.
-    const isTyping = typeof payload.is_typing === 'boolean' ? payload.is_typing : false;
+    // `=== true` or legacy '1', but only ever WRITES true/false).
+    // phlix-syncplay-049 (S-sp-026) closes the SECOND half of that gap: m1
+    // fixed what the flag READS as, but this arm still swallowed a malformed
+    // flag as a `false` event, so one file held two laws for one coercion —
+    // playback_sync now refuses the frame. Both arms read
+    // {@link flagOrReject}: an absent `is_typing` keeps the `false` default
+    // (a frame that never claimed typing), a present non-boolean is malformed
+    // and is refused whole, never delivered as a fabricated typing-off.
+    const isTyping = SyncPlayClient.flagOrReject(payload.is_typing, false);
+    if (isTyping === undefined) {
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
     this.options.onMemberTyping?.(payload.member_id, isTyping);
   }
 
@@ -3154,14 +3204,34 @@ export class SyncPlayClient {
     // M-SYNCPLAY-12: even a STATE REPORT needs a finite numeric position to be
     // worth re-anchoring on — with a malformed one there is nothing to
     // re-anchor to, and defaulting 0 would soft-seek every consumer away from
-    // where the reporter actually is. Drop the frame; the is_playing and
-    // server_time fallbacks below stay (those defaults are truthful).
+    // where the reporter actually is. Drop the frame; the absent-flag and
+    // server_time fallbacks below stay (an ABSENT claim is not a malformed
+    // one — a present-but-non-boolean `is_playing` is gated on its own line
+    // below, since its default carries meaning).
     const position = this.positionOrDrop(msg.position);
     if (position === null) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    const isPlaying = typeof msg.is_playing === 'boolean' ? msg.is_playing : false;
+    // phlix-syncplay-049 cure (S-sp-026): `typeof x === 'boolean' ? x : false`
+    // was NOT a truthful default here. On this type `false` is a destructive
+    // claim — it tells every consumer the room PAUSED — so a carrier that
+    // forged, truncated or mis-typed the flag (`'yes'`, `1`, `null`) paused
+    // the room through `onPlaybackSync`, while the honest producers
+    // (`SyncPlayManager.php:1506`/`:1574` group state, hub
+    // `SyncPlayRelayWorker.php` echo) only ever stamp a real boolean. The
+    // absent-flag default survives (an absent key makes no claim); a PRESENT
+    // non-boolean now refuses the frame whole through the same lane the
+    // position gate above uses, per {@link flagOrReject}.
+    //
+    // CONTRACT (seat NOTE): malformed-flag frames are refused instead of
+    // default-pausing. Both live servers emit strict booleans on the verified
+    // paths, so healthy consumers are unaffected — patch/minor bump + re-pin.
+    const isPlaying = SyncPlayClient.flagOrReject(msg.is_playing, false);
+    if (isPlaying === undefined) {
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
     // Carrier unit normalization (M-SYNCPLAY-04): the `:8097` echo arrives in
     // UNIX seconds, the hub echo in ms — consumers get ms either way.
     // M-SYNCPLAY-19: non-finite stamps take the same honest fallback.

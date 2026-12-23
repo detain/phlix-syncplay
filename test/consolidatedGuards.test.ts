@@ -191,7 +191,15 @@ describe('m1 — host_elect / typing guard gaps closed', () => {
     expect(h.client.isHost()).toBe(false);
   });
 
-  it('is_typing: 1 (number) does not ride the typed boolean', () => {
+  // S-sp-026 pin rotation (finding phlix-syncplay-049, disclosed): m1's cure
+  // made a non-boolean `is_typing` READ as false, which still fired a
+  // typing-off event for a claim no producer sent — and it left this arm on a
+  // different law from playback_sync's `is_playing`, which folded the same
+  // junk to a destructive PAUSE. Both arms now share flagOrReject: an absent
+  // flag keeps the false default, a PRESENT non-boolean refuses the frame
+  // whole through the malformed lane. The "does not ride the typed boolean"
+  // guarantee m1 pinned is unchanged — nothing reaches the consumer at all.
+  it('is_typing: 1 (number) does not ride the typed boolean — the frame is refused', () => {
     const h = makeHarness();
     h.client.handleIncoming({
       type: SYNCPLAY_MESSAGE_TYPES.TYPING,
@@ -199,7 +207,46 @@ describe('m1 — host_elect / typing guard gaps closed', () => {
       member_id: 'host1',
       is_typing: 1,
     });
+    expect(h.typing).toEqual([]);
+    expect(h.drops.map((d) => d.reason)).toEqual(['malformed']);
+  });
+
+  it('an ABSENT is_typing still delivers false (absence is not malformed)', () => {
+    const h = makeHarness();
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.TYPING,
+      protocol_version: 1,
+      member_id: 'host1',
+    });
     expect(h.typing).toEqual([{ id: 'host1', isTyping: false }]);
+    expect(h.drops).toEqual([]);
+  });
+
+  // The one-law claim itself: the identical junk value must produce the
+  // identical verdict on both flags, so the two arms can never drift apart
+  // again (that asymmetry WAS the finding).
+  it('one law for both flags: the same junk value refuses typing and playback_sync', () => {
+    const h = makeHarness();
+    h.client.handleIncoming(JOINED_GROUP); // LW-044: playback_sync is room-scoped
+    for (const junk of ['1', 0, null, {}, []] as const) {
+      h.client.handleIncoming({
+        type: SYNCPLAY_MESSAGE_TYPES.TYPING,
+        protocol_version: 1,
+        member_id: 'host1',
+        is_typing: junk,
+      });
+      h.client.handleIncoming({
+        type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
+        protocol_version: 1,
+        member_id: 'host1',
+        position: 1000,
+        is_playing: junk,
+      });
+    }
+    expect(h.typing).toEqual([]);
+    expect(h.syncs).toEqual([]);
+    expect(h.drops).toHaveLength(10);
+    expect(h.drops.every((d) => d.reason === 'malformed')).toBe(true);
   });
 });
 

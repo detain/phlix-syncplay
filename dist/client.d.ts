@@ -1313,12 +1313,25 @@ export declare class SyncPlayClient {
      * every RTT bound and poisons the offset average by ~1e12 — silently, for
      * the life of the connection. On a REAL-clock round (t1 itself inside the
      * LW-050 window) t2 now rides the same consumer-bound decision every other
-     * `server_time` arm uses — {@link serverTimeOrNow} with the seconds-vs-ms
-     * scale promotion — and an out-of-window magnitude yields null: the counted
-     * rejection path (LW-043), refusing the sample WITHOUT writing state or
-     * firing a callback it shouldn't. Synthetic-era rounds (t1 < 1e9 — the
-     * ratified LW-049 fall-through territory, and every integer-ms test clock
-     * in the estate) keep the legacy finite-only behavior bit-identically.
+     * `server_time` arm uses — {@link saneServerStamp}, the accept-or-refuse
+     * half of {@link serverTimeOrNow}'s seconds-vs-ms scale promotion — and an
+     * out-of-window magnitude yields null: the counted rejection path (LW-043),
+     * refusing the sample WITHOUT writing state or firing a callback it
+     * shouldn't. Synthetic-era rounds (t1 < 1e9 — the ratified LW-049
+     * fall-through territory, and every integer-ms test clock in the estate)
+     * keep the legacy finite-only behavior bit-identically.
+     *
+     * phlix-syncplay-029 cure (S-sp-026): the decode used to route through
+     * `serverTimeOrNow` with a NaN-producing fallback and then test the result
+     * with `Number.isNaN`, which smuggled a SECOND refusal marker through a
+     * `number` channel — an in-band sentinel that is simultaneously a timestamp
+     * and "no timestamp". `null` was already the honest spelling of that verdict
+     * (both callers read it that way), so the sentinel is gone: {@link
+     * saneServerStamp} answers `undefined` one level down and this helper
+     * returns `number | null` with no NaN ever crossing a boundary. A future
+     * magnitude comparison can no longer be handed NaN and answer "false" for
+     * every window at once, which is how the 028 gate would have quietly
+     * widened itself.
      */
     private static pongServerTimeOrReject;
     /**
@@ -1365,6 +1378,28 @@ export declare class SyncPlayClient {
      */
     private static finiteOr;
     private static finiteOrUndefined;
+    /**
+     * The ONE boolean-flag acceptance law for the fold handlers
+     * (phlix-syncplay-049 cure, S-sp-026). A flag key that is PRESENT must BE a
+     * boolean; `undefined` is the caller's verdict of "refuse this frame". An
+     * ABSENT flag is not malformed — it is a frame that never made the claim
+     * (both live producers always stamp theirs, so absence is hand-built/corrupt
+     * envelope territory), and it takes the caller's honest `whenAbsent` default
+     * exactly as before this step.
+     *
+     * The reason this lives in one helper is the finding's own complaint: the
+     * same coercion had TWO laws in this file. `handlePlaybackSync` read a
+     * present-but-non-boolean `is_playing` as `false`, which is not a neutral
+     * default — `false` means PAUSED, so a garbage flag DESTRUCTIVELY paused the
+     * room through `onPlaybackSync`, while `handleTyping` read the identical
+     * shape as `false` on a field where `false` is merely the quiet arm. One
+     * law, read by both arms: refuse the frame whole through the estate's
+     * `onFrameDropped('malformed')` lane (LW-044 family) rather than invent a
+     * room state no producer sent. `null` is refused on purpose: JSON carries
+     * `null` and it is not a boolean; only `undefined` is absence, which is
+     * precisely how `JSON.stringify` drops an optional key from the wire.
+     */
+    private static flagOrReject;
     /**
      * Nudge rate domain (CONSOLIDATED m2): the server's only emitted values are
      * `1 ± 0.1`, so anything outside `[0.9, 1.1]` has no honest producer and

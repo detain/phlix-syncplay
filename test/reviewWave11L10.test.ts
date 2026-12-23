@@ -706,13 +706,23 @@ describe('S-syncplay-23 (a): pong t2 rides the LW-050 plausibility window (findi
     expect(h.degraded).toEqual([]);
   });
 
-  it('the t2 window routes through serverTimeOrNow and rejects to the counted path (source pin)', () => {
+  // S-sp-026 pin rotation (finding phlix-syncplay-029, disclosed): the second
+  // leg used to pin `serverTimeOrNow(raw, () => Number.NaN)` — the NaN
+  // in-band sentinel the finding objects to. The refusal still routes through
+  // the SAME accept-or-refuse half of that law (`saneServerStamp`), it just
+  // says "no stamp" with `undefined`/`null` instead of smuggling a value that
+  // is both a timestamp and not one. Behaviour is byte-identical (the -028
+  // window legs above stay green); only the sentinel's spelling moved, so the
+  // pin moves with it.
+  it('the t2 window routes through saneServerStamp and rejects to the counted path (source pin)', () => {
     expect(CLIENT_SRC).toMatch(
       /SyncPlayClient\.pongServerTimeOrReject\(t1, pong\.server_time\)/
     );
     expect(CLIENT_SRC).toMatch(
-      /const decoded = SyncPlayClient\.serverTimeOrNow\(raw, \(\) => Number\.NaN\);/
+      /return SyncPlayClient\.saneServerStamp\(raw\) \?\? null;/
     );
+    // The sentinel must stay dead: no NaN is ever produced on this path.
+    expect(CLIENT_SRC).not.toMatch(/serverTimeOrNow\(raw, \(\) => Number\.NaN\)/);
   });
 });
 

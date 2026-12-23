@@ -324,6 +324,24 @@ All field names are **snake_case**.
 > INFO message-frames; a join-announcement INFO names nobody until the
 > receiver has a group (its message half still rides).
 >
+> **Boolean-flag law (finding phlix-syncplay-049, S-sp-026).** The wire's two
+> boolean claims — `playback_sync`'s `is_playing` and `typing`'s `is_typing` —
+> ride ONE receive law in `@phlix/syncplay` (`SyncPlayClient.flagOrReject`,
+> `src/client.ts`): an ABSENT key makes no claim and takes the handler's
+> documented default, but a PRESENT non-boolean is a malformed frame and the
+> WHOLE frame is refused through `onFrameDropped('malformed')` — never folded
+> to a default. One file used to hold two laws for that one coercion, and the
+> asymmetry was load-bearing: `false` on `is_playing` means PAUSED, so the old
+> permissive fold turned a truncated or forged flag into a destructive
+> room-wide pause, while the identical value on `is_typing` silently cleared an
+> indicator. Both live producers stamp strict booleans on every emit path (the
+> group echo and the directed nudge frame read `is_playing` from authoritative
+> group state; the typing writers emit `true`/`false` only — §4.2, §4.3), so no
+> conformant frame is refused: this is contract-visible only to non-conformant
+> carriers (patch/minor, consumers re-pin). `group_list` rows are the
+> deliberate exception — display summaries whose `false` default is not
+> destructive keep the per-field read-as-false fold.
+>
 > **Known limits — no frame dedupe field.** No wire type carries a frame id,
 > sequence number, or any other per-frame dedupe field: a receiver cannot
 > positively identify a re-sent frame from the frame itself. The only

@@ -298,6 +298,14 @@ function forcedInvalidFor(type: string, rng: Rng): InvalidArm[] {
       return arms.concat([
         (() => { const f = base(); f.member_id = 7; return { frame: f, note: 'LW-041b member_id not string' }; })(),
         (() => { const f = base(); f.position = -1e9; return { frame: f, note: 'sync position negative' }; })(),
+        // S-sp-026 (syncplay-049) fixture rotation, disclosed: a PRESENT
+        // non-boolean is_playing used to fold to `false` — which on this type
+        // is a destructive PAUSE delivered as content. It is now a whole-frame
+        // refusal, so it belongs in the forced-invalid registry. The
+        // absent-flag arm in validFrameFor (second PLAYBACK_SYNC shape) stays
+        // VALID: absence is not malformed, and it is the control that keeps
+        // the refusal from being a blanket drop.
+        (() => { const f = base(); f.is_playing = pick(rng, ['1', 1, 0, null, {}, []]); return { frame: f, note: 'S-sp-026 is_playing present-not-boolean' }; })(),
       ]);
     case SYNCPLAY_MESSAGE_TYPES.CHAT:
       return arms.concat([
@@ -307,6 +315,10 @@ function forcedInvalidFor(type: string, rng: Rng): InvalidArm[] {
     case SYNCPLAY_MESSAGE_TYPES.TYPING:
       return arms.concat([
         (() => { const f = base(); f.member_id = null; return { frame: f, note: 'typing member_id null' }; })(),
+        // S-sp-026 (syncplay-049): the typing arm of the shared flag law —
+        // present-but-non-boolean refuses, and the base fixture's always-
+        // boolean `is_typing` keeps the absent/default contrast honest.
+        (() => { const f = base(); f.is_typing = pick(rng, ['1', 1, 0, null, {}, []]); return { frame: f, note: 'S-sp-026 is_typing present-not-boolean' }; })(),
       ]);
     case SYNCPLAY_MESSAGE_TYPES.HOST_TRANSFER:
       return arms.concat([
