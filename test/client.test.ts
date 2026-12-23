@@ -3876,6 +3876,44 @@ describe('SyncPlayClient — opportunistic monotonic-stamp guard on state folds 
     expect(h.states).toHaveLength(7);
   });
 
+  // phlix-syncplay-001 (S-sp-001): the ms arm used to be UPPER-OPEN
+  // (`raw >= 1e12`), so a forged absurd-future stamp read as plausible and was
+  // adopted verbatim as the fold watermark. Red before the bounded-window cure.
+  it('a forged absurd-future stamp (1e308, the finding example) is refused: it never reaches the watermark, and every honest group_state after it still folds', () => {
+    const h = makeStampHarness();
+    // The attack from the finding: ONE hostile carrier frame plants
+    // `timestamp: 1e308`. Because the watermark deliberately survives
+    // leaveGroup()/onDisconnect() (SPEC §10.1) and is cleared only by adopting
+    // a stamp from a DIFFERENT room, every honest epoch-ms frame that followed
+    // sat >2000 ms below it and the whole room was refused as 'malformed'
+    // forever — one frame killed the room for that client.
+    h.client.handleIncoming(stampedStateFrame(1e308, 500_000));
+    expect(h.drops).toHaveLength(0); // an untrusted stamp reads as ABSENT, never as a conviction
+    expect(h.states).toHaveLength(1); // the frame itself still folds
+    h.client.handleIncoming(stampedStateFrame(S, 520_000)); // the NEXT honest frame — must fold
+    expect(h.drops).toHaveLength(0);
+    expect(h.states).toHaveLength(2);
+    expect(h.client.getGroup()?.playback_position).toBe(520_000);
+  });
+
+  it('the ms arm is a WINDOW, not a cliff: 4e12 (the seconds arm\'s own 2096-11 horizon) is the first refused ms magnitude, 4e12-1 still guards the room', () => {
+    // Refusal edge: at the ceiling the stamp is untrusted, so NO watermark is
+    // written and an honest frame behind it cannot be convicted as stale.
+    const at = makeStampHarness();
+    at.client.handleIncoming(stampedStateFrame(4e12, 500_000)); // refused → watermark stays absent
+    at.client.handleIncoming(stampedStateFrame(S, 1_000)); // honest — nothing to be stale against
+    expect(at.drops).toHaveLength(0);
+    expect(at.states).toHaveLength(2);
+    expect(at.client.getGroup()?.playback_position).toBe(1_000);
+    // One below the ceiling the stamp IS trusted, so the cure costs the room
+    // nothing: the replay guard still fires.
+    const below = makeStampHarness();
+    below.client.handleIncoming(stampedStateFrame(4e12 - 1, 500_000)); // watermark 4e12-1
+    below.client.handleIncoming(stampedStateFrame(S, 1_000)); // >2000 ms below → convicted
+    expect(below.drops).toHaveLength(1);
+    expect(below.client.getGroup()?.playback_position).toBe(500_000);
+  });
+
   it('the watermark survives a voluntary leave and re-join — a reconnected in-flight stale frame for the same room is convicted', () => {
     const h = makeStampHarness();
     h.client.handleIncoming(stampedStateFrame(S, 500_000));

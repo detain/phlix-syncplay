@@ -573,17 +573,40 @@ const DEFAULT_SEEK_THROTTLE_MS = 250;
 const STATE_STAMP_CLOCK_STEP_TOLERANCE_MS = 2000;
 
 /**
+ * phlix-syncplay-001 (S-sp-001): upper edge of the epoch-MS trust window in
+ * {@link SyncPlayClient.saneServerStamp}. The arm used to be open-ended above
+ * (`raw >= 1e12`), so a forged future stamp (`1e308`) read as plausible and
+ * was adopted verbatim as the `group_state` fold watermark — and that
+ * watermark survives `leaveGroup()`/`onDisconnect()` on purpose (SPEC §10.1),
+ * so every honest epoch-ms frame after it sat >2000 ms BELOW it and the whole
+ * room was refused as 'malformed' forever: one hostile carrier frame killed
+ * the room for that client.
+ *
+ * 4e12 ms is 2096-11 — deliberately the SAME instant the seconds arm already
+ * refuses at (`4e9` s × 1000), so both trusted windows now share one upper
+ * edge. Both live producers stamp wall-clock ms (phlix-server
+ * `Messages::frame()` microtime-ms ≈1.77e12 in 2026, phlix-hub
+ * `SyncPlayRelayWorker::canonicalFrame()` `Clock::unixMs()`), so honest bytes
+ * keep ~70 years of headroom and nothing they emit changes. Deliberately
+ * absolute, not estimate-relative, same discipline as the rest of the stamp
+ * windows.
+ */
+const SERVER_STAMP_MS_CEILING = 4e12;
+
+/**
  * phlix-syncplay-046 (S-sp-033): magnitude ceiling for the `time_sync`
  * advisory's `offset_ms`. FINITE is not DOMAIN — the law the nudge numerics
  * learned in CONSOLIDATED m2.
  *
  * This is a CHOSEN guard band, not a number the stamp-trust windows make
  * unreachable (round-1 MINOR-1). The windows bound a stamp, never a
- * difference: `saneServerStamp` here is open-ended above (`raw >= 1e12`) and
- * the producer's own mirror — `phlix-server` `SyncPlayManager::clientTimeToMs()`
- * — believes a client stamp anywhere in `[1e12, 2e13)` ms, so an apparent
- * offset of `1.76e12 − 2e13 ≈ −1.82e13` IS arithmetically reachable from stamps
- * the server trusts (a device clock set past ~2152). The guard sits below that
+ * difference: the producer's own mirror — `phlix-server`
+ * `SyncPlayManager::clientTimeToMs()` — believes a client stamp anywhere in
+ * `[1e12, 2e13)` ms, so an apparent offset of `1.76e12 − 2e13 ≈ −1.82e13` IS
+ * arithmetically reachable from stamps the server trusts (a device clock set
+ * past ~2152) — and that reach SURVIVES S-sp-001 narrowing this library's own
+ * epoch-ms arm to `[1e12, 4e12)`, because the offset is computed server-side
+ * from the SERVER's window, not ours. The guard sits below that
  * on purpose: a reading of that size means the member's wall clock is set
  * centuries off, and no consumer can apply a "server is ahead by 300 years"
  * advisory as an ms offset — the row is refused as unusable rather than
@@ -1986,8 +2009,11 @@ export class SyncPlayClient {
    * at all. LW-050 (review syncplay__secnet #5): the finite gate alone
    * BELIEVED any magnitude — a monotonic-uptime clock reading 9e11 "ms"
    * normalized to 9e14 (year ~30540) and teleported every interpolating
-   * consumer. Trust is therefore bounded to `≥ 1e12` (epoch ms, real since
-   * 2001-09) and `[1e9, 4e9)` (epoch seconds, 2001-09 → 2096-11). Deliberately
+   * consumer. Trust is therefore bounded to `[1e12, SERVER_STAMP_MS_CEILING)`
+   * (epoch ms, real since 2001-09, refused past 2096-11 — the open-ended arm
+   * was the phlix-syncplay-001 freeze: see the constant) and `[1e9, 4e9)`
+   * (epoch seconds, 2001-09 → 2096-11, the same instant once ×1000-normalized).
+   * Deliberately
    * ABSOLUTE (not estimate-relative): a fake `now`-clock in tests must never
    * change what a real-epoch stamp is worth. The ≥ 1000 floor is subsumed by
    * the windows at current bounds — it is the retained m3 defense-in-depth,
@@ -1997,7 +2023,8 @@ export class SyncPlayClient {
     if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 1000) {
       return undefined;
     }
-    const plausible = raw >= 1e12 || (raw >= 1e9 && raw < 4e9);
+    const plausible =
+      (raw >= 1e12 && raw < SERVER_STAMP_MS_CEILING) || (raw >= 1e9 && raw < 4e9);
     return plausible ? SyncPlayClient.serverTimeToMs(raw) : undefined;
   }
 
@@ -2015,8 +2042,11 @@ export class SyncPlayClient {
 
   /**
    * The one real-clock-era predicate for a pong round: `t1` carries a wall
-   * stamp inside either trusted window of {@link saneServerStamp} (epoch-ms
-   * `>= 1e12`, or epoch-seconds `[1e9, 4e9)`). Synthetic-era rounds
+   * stamp at epoch magnitude (epoch-ms `>= 1e12`, or epoch-seconds
+   * `[1e9, 4e9)`). NOT the {@link saneServerStamp} windows verbatim: `t1` is
+   * OUR OWN send clock, and S-sp-001 narrowed only what a RECEIVED stamp is
+   * worth — an own clock past 4e12 still reads as the real era here, so its
+   * `server_time` stays policed by the (now bounded) received windows. Synthetic-era rounds
    * (`t1 < 1e9` — the ratified LW-049 fall-through territory, and every
    * integer-ms test clock in the estate) keep the legacy finite-only behavior
    * bit-identically; BOTH pong hardenings that police a magnitude

@@ -68,7 +68,11 @@ function chance(rng: Rng, p: number): boolean {
   return rng() < p;
 }
 
-/** Magnitudes chosen to sit exactly on or around the ratified windows. */
+/** Magnitudes chosen to sit exactly on or around the ratified windows.
+ * S-sp-001 disclosure: the ms arm is now the CLOSED window
+ * `[1e12, 4e12)` — 1e308, 4e12 and MAX_SAFE_INTEGER below still ride the
+ * corpus, but their expectStamp/c38 verdict rotated from trusted-ms to
+ * undefined (the forged-future-stamp freeze, finding phlix-syncplay-001). */
 const ADVERSARIAL_NUMBERS: readonly number[] = [
   0, -0, -1, 1, 0.5, -2.5, NaN, Infinity, -Infinity, 1e308, 999, 1000, 1500,
   1999, 2000, 2001, 5e8, 1e9 - 1, 1e9, 1.7e9, 4e9 - 1, 4e9, 9e11, 1e12 - 1,
@@ -430,10 +434,12 @@ const isPlainObject = (x: unknown): x is Record<string, unknown> =>
  * One mirror of the ratified C38/C23 window (client.ts saneServerStamp +
  * serverTimeToMs): a delivered server stamp is either undefined or a
  * plausible-magnitude ms value. Used by the payload contract checks.
+ * S-sp-001: the ms arm is `[1e12, 4e12)` — absurd future magnitudes (1e308)
+ * are refused like the uptime-class gap below 1e12 already was.
  */
 function expectStamp(raw: unknown): number | undefined {
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 1000) return undefined;
-  const plausible = raw >= 1e12 || (raw >= 1e9 && raw < 4e9);
+  const plausible = (raw >= 1e12 && raw < 4e12) || (raw >= 1e9 && raw < 4e9);
   return plausible ? (raw < 1e12 ? raw * 1000 : raw) : undefined;
 }
 
@@ -532,7 +538,7 @@ function validateContent(evName: string, args: unknown[], client: SyncPlayClient
     case 'chat': {
       const [id, name, message, ts] = args as [unknown, unknown, unknown, unknown];
       if (typeof id !== 'string' || typeof name !== 'string' || typeof message !== 'string') record(ctx, frame, 'P4 chat strings');
-      if (ts !== undefined && !(isFiniteNumber(ts) && ts >= 1e12)) record(ctx, frame, 'P4 chat ts not window-ms');
+      if (ts !== undefined && !(isFiniteNumber(ts) && ts >= 1e12 && ts < 4e12)) record(ctx, frame, 'P4 chat ts not window-ms (S-sp-001: closed ms arm)');
       break;
     }
     case 'playbackSync': {

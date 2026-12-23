@@ -1098,8 +1098,11 @@ export declare class SyncPlayClient {
      * at all. LW-050 (review syncplay__secnet #5): the finite gate alone
      * BELIEVED any magnitude — a monotonic-uptime clock reading 9e11 "ms"
      * normalized to 9e14 (year ~30540) and teleported every interpolating
-     * consumer. Trust is therefore bounded to `≥ 1e12` (epoch ms, real since
-     * 2001-09) and `[1e9, 4e9)` (epoch seconds, 2001-09 → 2096-11). Deliberately
+     * consumer. Trust is therefore bounded to `[1e12, SERVER_STAMP_MS_CEILING)`
+     * (epoch ms, real since 2001-09, refused past 2096-11 — the open-ended arm
+     * was the phlix-syncplay-001 freeze: see the constant) and `[1e9, 4e9)`
+     * (epoch seconds, 2001-09 → 2096-11, the same instant once ×1000-normalized).
+     * Deliberately
      * ABSOLUTE (not estimate-relative): a fake `now`-clock in tests must never
      * change what a real-epoch stamp is worth. The ≥ 1000 floor is subsumed by
      * the windows at current bounds — it is the retained m3 defense-in-depth,
@@ -1117,8 +1120,11 @@ export declare class SyncPlayClient {
     private static serverTimeOrNow;
     /**
      * The one real-clock-era predicate for a pong round: `t1` carries a wall
-     * stamp inside either trusted window of {@link saneServerStamp} (epoch-ms
-     * `>= 1e12`, or epoch-seconds `[1e9, 4e9)`). Synthetic-era rounds
+     * stamp at epoch magnitude (epoch-ms `>= 1e12`, or epoch-seconds
+     * `[1e9, 4e9)`). NOT the {@link saneServerStamp} windows verbatim: `t1` is
+     * OUR OWN send clock, and S-sp-001 narrowed only what a RECEIVED stamp is
+     * worth — an own clock past 4e12 still reads as the real era here, so its
+     * `server_time` stays policed by the (now bounded) received windows. Synthetic-era rounds
      * (`t1 < 1e9` — the ratified LW-049 fall-through territory, and every
      * integer-ms test clock in the estate) keep the legacy finite-only behavior
      * bit-identically; BOTH pong hardenings that police a magnitude
