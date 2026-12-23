@@ -698,7 +698,7 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			(y = (b = this.options).onFrameDropped) == null || y.call(b, "malformed", e);
 			return;
 		}
-		this.group !== null && this.group.group_id !== g && this.cancelSeekCoalescing();
+		this.group !== null && this.group.group_id !== g && (this.cancelSeekCoalescing(), this.clampDuration = null);
 		let x = this.group, S = t.normalizeMembers(l.members, _), C = t.strOrNull(l.current_media_id), w = t.nonnegOrNull(l.current_media_duration);
 		w !== null && w > 0 ? this.clampDuration = {
 			mediaId: C,

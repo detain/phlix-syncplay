@@ -297,15 +297,25 @@ All field names are **snake_case**.
 > **Clamping law.** Playhead numbers this library hands consumers are bounded
 > when a cached duration exists: `SyncPlayClient.positionOrDrop`
 > (`src/client.ts`) drops non-finite or negative positions and clamps
-> beyond-duration ones to the cached `group.current_media_duration` (the
-> field's "useful for clamping" note in §4.1 is now enforced, not advisory).
+> beyond-duration ones to the last-known POSITIVE duration cached per media
+> id (the S-sp-034 `clampDuration` cache — NOT the raw
+> `group.current_media_duration`, so a one-shot `duration: 0` fold no longer
+> disarms the clamp). A frame whose string `current_media_id` names a
+> foreign media is not clamped by another item's duration; a missing or
+> non-string claim makes no claim and keeps the cached clamp. (The field's
+> "useful for clamping" note in §4.1 is now enforced, not advisory.)
 > The as-of reference for a `group_state` position remains unstamped — that
 > half is §10.2's join catch-up clause, an OPEN decision.
 >
 > **State-fold alignment (LW-042).** The `group_state` fold applies the same
 > bounds to `playback_position` with CLAMPS instead of drops: floor at 0,
-> ceiling at the fold's own `current_media_duration` (absent or non-finite
-> duration → the ratified fallback 0 stays; no ceiling is invented). Commands
+> ceiling at the per-media `clampDuration` cache AFTER its fold-time update
+> (S-sp-034): a positive fold duration re-keys the cache to the fold's media
+> id, and a zero/unknown duration keeps it only while the media id is
+> unchanged and drops it when the id changes or the fold switches rooms (no
+> stale ceiling crosses either boundary). No positive duration cached for
+> this fold's media id → the ratified fallback 0 stays; no ceiling is
+> invented. Commands
 > drop because a malformed command frame has no honest producer; the state
 > fold clamps because §10.2's adoption law feeds the folded value verbatim to
 > every player — a clamped entry position is honest UX where a dropped state

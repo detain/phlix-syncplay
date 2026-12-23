@@ -460,6 +460,27 @@ describe('S-sp-034 (syncplay-047/-048) — the clamp keys a per-media last-known
     // the new room's honest position.
     expect(h.client.getGroup()!.playback_position).toBe(47_000_000);
   });
+
+  it('-048 fold-driven room change: the cached ceiling leaves with the room even when no leaveGroup passes through', () => {
+    const h = makeHarness();
+    h.client.handleIncoming(JOINED_GROUP); // sp_abc: media_1 @ 100000 — ceiling cached
+    h.client.joinGroup('sp_def'); // room switch with no leaveGroup: the fold
+    // itself is what detects the swap (R-SYNCPLAY-03 branch) — the ceiling
+    // must leave with the old room there too.
+    h.client.handleIncoming({
+      ...JOINED_GROUP,
+      group: {
+        ...(JOINED_GROUP.group as Record<string, unknown>),
+        group_id: 'sp_def',
+        current_media_id: 'media_1', // same id string reused across rooms
+        current_media_duration: 0, // new room invents no ceiling of its own
+        playback_position: 47_000_000,
+      },
+    });
+    // sp_abc's 100000 belonged to the room just left — it must not clamp
+    // sp_def's honest position just because the media-id string collided.
+    expect(h.client.getGroup()!.playback_position).toBe(47_000_000);
+  });
 });
 
 // ---------------------------------------------------------------- m3

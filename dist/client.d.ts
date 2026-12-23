@@ -615,8 +615,11 @@ export declare class SyncPlayClient {
      * PER-MEDIA-ID cache — the last-known POSITIVE `current_media_duration`
      * together with the `current_media_id` it was reported for, plus the media
      * id whose refresh keeps it honest. Written ONLY by the `group_state` fold
-     * (the sole producer of both wire fields) and cleared wherever `group`
-     * is cleared. {@link positionOrDrop} and the fold's own
+     * (the sole producer of both wire fields) and cleared wherever the room
+     * changes: the explicit unwinds (`leaveGroup`, the disconnect arm,
+     * `destroy`) AND the fold's own room-change branch — a `group_state`
+     * swap never passes through the unwinds (S-sp-034 r1).
+     * {@link positionOrDrop} and the fold's own
      * {@link clampedPosition} read this instead of the raw model field, so a
      * one-shot `duration: 0` fold no longer disarms the clamp (047) and a
      * media change without a fresh positive duration no longer leaves a stale
@@ -1448,7 +1451,9 @@ export declare class SyncPlayClient {
      * `current_media_id` claim) is not clamped by a duration belonging to
      * another item (finding syncplay-048, the stale backward-shove); a frame
      * with no claim — or a non-string one, which makes no claim — keeps the
-     * cached clamp, so the field is no disarm vector for a hostile carrier. The
+     * cached clamp, so absence is no disarm vector: the field bypasses the
+     * clamp only for a frame that actively NAMES a foreign media (a
+     * carrier-chosen escape by design, r1 info). The
      * SPEC §5/M6 consumer clamp duty is inherited by every wrapper that
      * delegates here. `null` = garbage; each caller drops the frame via its
      * existing precedent.
