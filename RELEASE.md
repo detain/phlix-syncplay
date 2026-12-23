@@ -1,12 +1,28 @@
 # Release runbook — @phlix/syncplay
 
 dist/ is committed on purpose: consumers install the GitHub tag
-(`github:detain/phlix-syncplay#vX.Y.Z`), and npm packs exactly `files: ["dist"]`
-from that checkout — no build happens on the consumer side. The tag IS the
-artifact, so the ritual below is not optional.
+(`github:detain/phlix-syncplay#vX.Y.Z`), and npm packs the committed bytes of
+that checkout — exactly the manifest's `files: ["dist", "SPEC.md", "CHANGELOG.md"]`
+(S-18), plus the three names npm always packs whatever `files` says:
+`package.json`, `README.md` and `LICENSE`. No build happens on the consumer
+side. The tag IS the artifact, so the ritual below is not optional. Verify the
+enumeration, don't recite it: `npm pack --dry-run` (14 files at the 0.1.11 cut).
+
+SPEC.md rides in the tarball but is not exports-map reachable — `exports`
+publishes only `.` and `./package.json`, so nothing can `import` the spec
+through the package entry points. That is intended: the tarball copy is
+provenance for whoever installed the tag, and the copy every doc and comment
+cites is the one in the repo/tag checkout.
 
 1. **Bump** `version` in `package.json` (semver; wire-visible changes force a
-   minor at minimum — SPEC.md carries the normative law).
+   minor at minimum — SPEC.md carries the normative law). Export-surface
+   removal is minor+ too: deleting or renaming any public symbol — runtime
+   export or type surface (`src/index.ts` re-exports, shipped `.d.ts` names) —
+   forces a minor at minimum whether or not the wire moved, and the lawful path
+   to removal is deprecate in one minor, remove in a later major. (v0.1.11
+   removed `TIME_SYNC_PROTOCOL_VERSION` on a patch bump under the old
+   wire-visible-only reading; CHANGELOG records that precedent — this rule
+   closes the gap so tag-pinning consumers get notice before a symbol goes.)
 2. **CHANGELOG fold**: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`
    and open a fresh empty `[Unreleased]` section above it. Historical entries
    are verbatim — corrections land as NEW entries, never edits.
@@ -26,7 +42,11 @@ artifact, so the ritual below is not optional.
    file-parallelism has bitten estate bundles before).
 5. **Commit** `release: @phlix/syncplay vX.Y.Z — version bump X.(Y-1)→X.Y,
    CHANGELOG fold; committed dist byte-identical`, then
-   `git tag -a vX.Y.Z -m "vX.Y.Z"`.
+   `git tag -a vX.Y.Z -m "vX.Y.Z"` — annotated, always. Erratum on record:
+   `v0.1.0` and `v0.1.2` are lightweight tags (`git cat-file -t` → `commit`),
+   struck before the annotated rule bit; every other tag in the repo is
+   annotated. Pushed tags are immovable estate history — do NOT retag them;
+   the erratum is the correction.
 6. **Push + verify**: `git push origin master` and
    `git push origin refs/tags/vX.Y.Z` (plain single-refname tag push; never
    `--tags`), then `git ls-remote --tags origin | grep vX.Y.Z` to confirm the
