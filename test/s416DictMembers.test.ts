@@ -135,8 +135,12 @@ describe('S416 — handleGroupState folds the wire members DICT into the array m
     expect(members.find((m) => m.id === 'me')!.is_host).toBe(false);
   });
 
-  it('a genuinely non-collection members value (string) still falls back to [] (defence intact)', () => {
-    const { client } = makeClient('me');
+  it('a genuinely non-collection members value (string) REFUSES the frame (S-sp-017, finding syncplay-018)', () => {
+    // Rotation, disclosed: this pinned the fold-to-empty defence. syncplay-018
+    // proved the fold destructive (mass onMemberLeft on a nonsense roster),
+    // so present-but-not-array-and-not-dict now refuses the whole frame —
+    // the store never moves.
+    const { client, states } = makeClient('me');
     client.handleIncoming({
       type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
       protocol_version: 1,
@@ -149,6 +153,7 @@ describe('S416 — handleGroupState folds the wire members DICT into the array m
         members: 'not-a-collection',
       },
     });
-    expect(client.getGroup()!.members).toEqual([]);
+    expect(states).toHaveLength(0);
+    expect(client.getGroup()).toBeNull();
   });
 });

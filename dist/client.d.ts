@@ -565,6 +565,28 @@ export interface SyncPlayClientOptions {
      */
     onDisconnect?: () => void;
 }
+/**
+ * S-sp-017 (finding syncplay-042): protocol cardinality ceilings for the
+ * inbound collection folds. The SERVER's numbers (phlix-server
+ * `GroupState.php` `MAX_MEMBERS = 50` / `MAX_QUEUE_SIZE = 1000`,
+ * `SyncPlayManager.php` `MAX_GROUPS = 100`) are POLICY, not a protocol
+ * guarantee — and this library also consumes hub-relay feeds, where the
+ * ceiling is whatever the carrier forwarded. Without a wire-side guard a
+ * hostile 100-MB frame makes `normalizeMembers` / `normalizeQueue` /
+ * `handleGroupList` map every row unbounded (allocation DoS only — the
+ * folds themselves stay linear). Each ceiling sits far ABOVE every policy
+ * cap on its carrier, so a healthy producer can never trip it; when one
+ * DOES fire the frame is refused whole (the same whole-frame lane as the
+ * shape gates, `onFrameDropped('malformed')`) and the firing is logged —
+ * disclosure, not a silent trim, so a mis-set ceiling is observable in the
+ * field instead of eating rows. Exported so consumers can re-pin against
+ * the named values (law change = minor bump).
+ */
+export declare const MAX_MEMBERS_PER_FRAME = 256;
+/** @see MAX_MEMBERS_PER_FRAME — caps `group_state.group.queue` and the `playback_queue` broadcast list. */
+export declare const MAX_QUEUE_ITEMS_PER_FRAME = 2048;
+/** @see MAX_MEMBERS_PER_FRAME — caps the `group_list` reply row count. */
+export declare const MAX_GROUP_LIST_ROWS = 512;
 export declare class SyncPlayClient {
     private readonly send;
     private readonly now;
@@ -1157,6 +1179,16 @@ export declare class SyncPlayClient {
     handleIncoming(raw: unknown): void;
     private handleTimePong;
     /**
+     * S-sp-017 (finding syncplay-042): disclosure line for a cardinality
+     * ceiling that refused a frame. The library owns no logger and mints no
+     * new callback (the ceiling is a receive-law guard, not a consumer event
+     * — the refusal itself already rides `onFrameDropped('malformed')`), so
+     * the ONE honest channel is the platform console, exactly once per refused
+     * frame, naming the field, the ceiling and the observed count. A cap that
+     * fires silently is a cap nobody can audit; a cap that never fires is free.
+     */
+    private static logCapFired;
+    /**
      * Fold the wire's `members` into the library's array model.
      *
      * The LIVE server spelling is a DICT keyed by member id
@@ -1164,7 +1196,12 @@ export declare class SyncPlayClient {
      * the initial SyncPlay commit — see S416). The array spelling is also
      * accepted because it is this library's own output model, which re-fed
      * frames and hand-built payloads carry. Any other value (string, number,
-     * null) is treated as empty, exactly as before.
+     * null) no longer reaches this normalizer at all: S-sp-017 (finding
+     * syncplay-018) moved present-but-nonsense `members` to the whole-frame
+     * refusal gate in `handleGroupState` — folding it to empty was a state-
+     * destructive mass `onMemberLeft`, while the kinder absent-key spelling
+     * already refused. The empty-list arm below stays as the total-function
+     * defensive floor for direct callers; the fold path cannot reach it.
      */
     private static normalizeMembers;
     /**

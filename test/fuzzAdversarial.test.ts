@@ -38,7 +38,12 @@
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
 import { describe, expect, it } from 'vitest';
-import { SyncPlayClient } from '../src/client';
+import {
+  MAX_GROUP_LIST_ROWS,
+  MAX_MEMBERS_PER_FRAME,
+  MAX_QUEUE_ITEMS_PER_FRAME,
+  SyncPlayClient,
+} from '../src/client';
 import { SYNCPLAY_MESSAGE_TYPES, type RawMessage } from '../src/messages';
 
 /* ------------------------------------------------------------------ */
@@ -269,6 +274,15 @@ function forcedInvalidFor(type: string, rng: Rng): InvalidArm[] {
     case SYNCPLAY_MESSAGE_TYPES.GROUP_STATE: {
       const armsG: InvalidArm[] = [
         (() => { const f = base(); delete (f.group as Record<string, unknown>).members; return { frame: f, note: 'c24 members key omitted' }; })(),
+        // S-sp-017 (finding syncplay-018): present-but-not-array-and-not-dict
+        // joined the whole-frame refusal lane — the fold-to-empty arm was the
+        // state-destructive inversion the finding names.
+        (() => { const f = base(); (f.group as Record<string, unknown>).members = pick(rng, ['m', 5, null, true]); return { frame: f, note: 'S-sp-017 members present-not-collection' }; })(),
+        // S-sp-017 (finding syncplay-042): cardinality ceilings, refuse-whole-
+        // frame with a console.warn disclosure (the warn is not a hook — P5's
+        // one-drop law is unaffected).
+        (() => { const f = base(); (f.group as Record<string, unknown>).members = Array.from({ length: MAX_MEMBERS_PER_FRAME + 1 }, (_, i) => ({ id: `x${i}`, name: 'x', joined_at: 0 })); return { frame: f, note: 'S-sp-017 members over MAX_MEMBERS_PER_FRAME' }; })(),
+        (() => { const f = base(); (f.group as Record<string, unknown>).queue = Array.from({ length: MAX_QUEUE_ITEMS_PER_FRAME + 1 }, () => ({ media_id: 'm' })); return { frame: f, note: 'S-sp-017 queue over MAX_QUEUE_ITEMS_PER_FRAME' }; })(),
         (() => { const f = base(); (f.group as Record<string, unknown>).group_id = int(rng, 0, 3) === 0 ? null : 42; return { frame: f, note: 'LW-041a group_id not string' }; })(),
         (() => { const f = base(); f.group = pick(rng, ['g', 42, true, null, [1, 2]]); return { frame: f, note: 'group payload not object' }; })(),
       ];
@@ -333,6 +347,9 @@ function forcedInvalidFor(type: string, rng: Rng): InvalidArm[] {
     case SYNCPLAY_MESSAGE_TYPES.GROUP_LIST:
       return arms.concat([
         (() => { const f = base(); f.groups = pick(rng, ['g', 42, {}, null]); return { frame: f, note: 'groups not array' }; })(),
+        // S-sp-017 (finding syncplay-042): row-count ceiling, refuse-whole-
+        // frame law like the group_state arms.
+        (() => { const f = base(); f.groups = Array.from({ length: MAX_GROUP_LIST_ROWS + 1 }, (_, i) => ({ id: `sp_${i}`, name: 'r', member_count: 0, has_password: false, current_media: null, is_playing: false })); return { frame: f, note: 'S-sp-017 groups over MAX_GROUP_LIST_ROWS' }; })(),
       ]);
     default:
       return arms;
@@ -809,15 +826,22 @@ describe('S-syncplay-40 adversarial fuzz harness (phlix-syncplay-051)', () => {
     const ctx: SweepCtx = { violations: [], trace: [], frames: { n: 0 } };
     h.joinFold();
     const frozen = h.client.getGroup();
+    // S-sp-017 (finding syncplay-018) pin rotation, disclosed: the
+    // present-but-nonsense spellings ('m', 5, null) used to ADOPT an empty
+    // roster — a state-destructive mass onMemberLeft — while the kinder
+    // absent-key spelling refused. That inversion IS the finding: no honest
+    // producer emits a non-collection roster, so all four no-producer
+    // spellings now refuse the WHOLE frame. Only the honest zero-member
+    // collections [] / {} still fold.
     for (const members of [undefined, 'm', 5, null, [], {}] as const) {
       const prevCount = h.client.getGroup()?.members.length ?? 0;
       const slice = feed(h, ctx, { type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE, your_id: 'me', group: { group_id: 'sp_1', members } });
       const hooks = slice.map((e) => e.hook);
-      if (members === undefined) {
+      if (members === undefined || members === 'm' || members === 5 || members === null) {
         expect(hooks).toEqual(['drop']);
         expect(Object.is(h.client.getGroup(), frozen)).toBe(true);
       } else {
-        // Present-but-wrong-type / honest-zero spellings ADOPT with an empty
+        // Honest zero-member spellings ADOPT with an empty
         // roster — and the ratified M-SYNCPLAY-16 same-room diff then fires
         // onMemberLeft for every previously cached member (the fold emptying
         // the roster is itself a roster change). prevCount is read BEFORE the
@@ -825,7 +849,7 @@ describe('S-syncplay-40 adversarial fuzz harness (phlix-syncplay-051)', () => {
         expect(hooks).toEqual([...Array.from({ length: prevCount }, () => 'left'), 'state']);
         const g = h.client.getGroup();
         expect(Array.isArray(g?.members)).toBe(true);
-        expect(g?.members.length ?? -1).toBeLessThanOrEqual(0); // wrong-type/null fold to empty roster
+        expect(g?.members.length ?? -1).toBeLessThanOrEqual(0); // honest [] / {} fold to empty roster
       }
     }
     expect(ctx.violations).toEqual([]);

@@ -748,6 +748,29 @@ const TIME_SYNC_OFFSET_CEILING_MS = 4e12;
 const ADVISORY_DRIFT_RATE_MIN = 0.5;
 const ADVISORY_DRIFT_RATE_MAX = 2.0;
 
+/**
+ * S-sp-017 (finding syncplay-042): protocol cardinality ceilings for the
+ * inbound collection folds. The SERVER's numbers (phlix-server
+ * `GroupState.php` `MAX_MEMBERS = 50` / `MAX_QUEUE_SIZE = 1000`,
+ * `SyncPlayManager.php` `MAX_GROUPS = 100`) are POLICY, not a protocol
+ * guarantee — and this library also consumes hub-relay feeds, where the
+ * ceiling is whatever the carrier forwarded. Without a wire-side guard a
+ * hostile 100-MB frame makes `normalizeMembers` / `normalizeQueue` /
+ * `handleGroupList` map every row unbounded (allocation DoS only — the
+ * folds themselves stay linear). Each ceiling sits far ABOVE every policy
+ * cap on its carrier, so a healthy producer can never trip it; when one
+ * DOES fire the frame is refused whole (the same whole-frame lane as the
+ * shape gates, `onFrameDropped('malformed')`) and the firing is logged —
+ * disclosure, not a silent trim, so a mis-set ceiling is observable in the
+ * field instead of eating rows. Exported so consumers can re-pin against
+ * the named values (law change = minor bump).
+ */
+export const MAX_MEMBERS_PER_FRAME = 256;
+/** @see MAX_MEMBERS_PER_FRAME — caps `group_state.group.queue` and the `playback_queue` broadcast list. */
+export const MAX_QUEUE_ITEMS_PER_FRAME = 2048;
+/** @see MAX_MEMBERS_PER_FRAME — caps the `group_list` reply row count. */
+export const MAX_GROUP_LIST_ROWS = 512;
+
 export class SyncPlayClient {
   private readonly send: (_message: RawMessage) => void;
   private readonly now: NowFn;
@@ -2130,6 +2153,21 @@ export class SyncPlayClient {
   }
 
   /**
+   * S-sp-017 (finding syncplay-042): disclosure line for a cardinality
+   * ceiling that refused a frame. The library owns no logger and mints no
+   * new callback (the ceiling is a receive-law guard, not a consumer event
+   * — the refusal itself already rides `onFrameDropped('malformed')`), so
+   * the ONE honest channel is the platform console, exactly once per refused
+   * frame, naming the field, the ceiling and the observed count. A cap that
+   * fires silently is a cap nobody can audit; a cap that never fires is free.
+   */
+  private static logCapFired(field: string, ceiling: number, seen: number): void {
+    console.warn(
+      `[phlix/syncplay] ${field} cardinality ${seen} exceeds protocol ceiling ${ceiling} — frame refused whole (S-sp-017)`,
+    );
+  }
+
+  /**
    * Fold the wire's `members` into the library's array model.
    *
    * The LIVE server spelling is a DICT keyed by member id
@@ -2137,7 +2175,12 @@ export class SyncPlayClient {
    * the initial SyncPlay commit — see S416). The array spelling is also
    * accepted because it is this library's own output model, which re-fed
    * frames and hand-built payloads carry. Any other value (string, number,
-   * null) is treated as empty, exactly as before.
+   * null) no longer reaches this normalizer at all: S-sp-017 (finding
+   * syncplay-018) moved present-but-nonsense `members` to the whole-frame
+   * refusal gate in `handleGroupState` — folding it to empty was a state-
+   * destructive mass `onMemberLeft`, while the kinder absent-key spelling
+   * already refused. The empty-list arm below stays as the total-function
+   * defensive floor for direct callers; the fold path cannot reach it.
    */
   private static normalizeMembers(members: SyncPlayMembersWire | undefined, hostId: string | null): SyncPlayMember[] {
     let list: Array<Partial<SyncPlayMember> & { id?: string }>;
@@ -2148,11 +2191,27 @@ export class SyncPlayClient {
       // half-updated, violating the library's own "invalid frames are
       // ignored" law. Element-level drop now mirrors the field-level law:
       // non-object entries are skipped, nothing is defaulted into a member.
-      list = members.filter((m) => typeof m === 'object' && m !== null);
+      // S-sp-017 (finding syncplay-018, LW-041a/S-syncplay-27 parity): a row
+      // with no STRING id is skipped too — the arm used to MINT `id: ''`,
+      // handing consumers a nameless identity the same file's group_list law
+      // already refuses (two laws, one shape fact). Skips are COUNTED, not
+      // silent: any dropped row surfaces once through the console with its
+      // count, so a producer bug can never hide as a shortened roster.
+      const kept = members.filter(
+        (m) => typeof m === 'object' && m !== null && typeof m.id === 'string',
+      );
+      if (kept.length < members.length) {
+        console.warn(
+          `[phlix/syncplay] members array: ${members.length - kept.length} row(s) skipped (non-object or non-string id) — no '' mint (S-sp-017)`,
+        );
+      }
+      list = kept;
     } else if (members && typeof members === 'object') {
       // Dict keyed by member id → array; the entry KEY is authoritative for
       // id. Was only ACCIDENTALLY safe (spreading a primitive yields garbage,
-      // not a crash) — now the same explicit law as the array spelling.
+      // not a crash) — now the same explicit law as the array spelling. The
+      // key is always a string, so this arm cannot mint `''` — the S-sp-017
+      // id filter is array-arm-only, and s416 pins the key-wins law.
       list = Object.entries(members)
         .filter(([, value]) => typeof value === 'object' && value !== null)
         .map(([id, value]) => ({ ...value, id }));
@@ -2160,7 +2219,13 @@ export class SyncPlayClient {
       list = [];
     }
     return list.map((m) => ({
-      id: typeof m.id === 'string' ? m.id : '',
+      // S-sp-017 (finding syncplay-018): string by construction — the array
+      // arm filters on `typeof m.id === 'string'` and the dict arm stamps
+      // the (always-string) entry KEY. The ternary that used to sit here
+      // MINTED `id: ''` from type-garbage rows; the mint is gone, and the
+      // fuzz P4 store invariant (member.id is a string on every fold) is
+      // what keeps the cast honest.
+      id: m.id as string,
       name: typeof m.name === 'string' ? m.name : '',
       // is_host is derived from host_id (server also sets is_host, but host_id is authoritative).
       is_host: m.id === hostId,
@@ -2698,24 +2763,54 @@ export class SyncPlayClient {
       return;
     }
 
-    // phlix-syncplay-029 (LW-041a precedent): the `members` KEY is the roster's
-    // presence. Folding a frame that omits it fell to normalizeMembers' empty-
-    // list arm, and the M-SYNCPLAY-16 same-room diff below then fired
-    // onMemberLeft for EVERY previous member — one key-omitting frame silently
-    // emptied the room model. Both live producers always emit the key
-    // (server GroupState.php::getState() seeds $membersDict and emits
-    // 'members' on every fold — 262f01d3 :1102/:1116; hub
-    // SyncPlayRelayWorker.php::canonicalGroupPayload seeds $members and emits
-    // 'members' — b7ad2a3e :2131/:2147), and SPEC §4 spells members as a
-    // REQUIRED dict on syncplay_group_state — so an omitted key has NO honest
-    // producer: refuse the frame whole. Present-but-wrong-type values keep the
-    // ratified fold-to-empty law (client.test 'normalizes non-array members to
-    // empty array'), and the honest zero-member spellings [] / {} are present
-    // keys that fold untouched (presence check, not a truthiness check — the
-    // M-SYNCPLAY-12 doctrine). Like LW-041a: cached group and onState stay
+    // phlix-syncplay-029 (LW-041a precedent) + S-sp-017 (findings
+    // syncplay-018 / syncplay-042): the `members` KEY is the roster's
+    // presence, AND a present value must be a COLLECTION. Folding a frame
+    // that OMITS it fell to normalizeMembers' empty-list arm, and the
+    // M-SYNCPLAY-16 same-room diff below then fired onMemberLeft for EVERY
+    // previous member — one key-omitting frame silently emptied the room
+    // model — and folding a present-but-NONSENSE one ('m' / 5 / null, the
+    // syncplay-018 class) did the exact same damage, which inverted the law:
+    // the kinder (absent) spelling refused while the destructive one folded.
+    // Both live producers always emit the key AS A DICT (server
+    // GroupState.php::getState() seeds $membersDict and emits 'members' on
+    // every fold — 262f01d3 :1102/:1116; hub SyncPlayRelayWorker.php::
+    // canonicalGroupPayload seeds $members and emits 'members' — b7ad2a3e
+    // :2131/:2147), and SPEC §4 spells members as a REQUIRED dict on
+    // syncplay_group_state — so an omitted key OR a present-but-not-array-
+    // and-not-dict value has NO honest producer: both refuse the frame whole.
+    // The honest zero-member spellings [] / {} are present collections that
+    // fold untouched (presence check, not a truthiness check — the
+    // M-SYNCPLAY-12 doctrine). syncplay-042 rides the same gate: a roster
+    // LONGER than the named protocol ceiling MAX_MEMBERS_PER_FRAME is
+    // allocation-DoS bait (server caps are policy, not a wire guarantee, and
+    // hub-relay feeds forward whatever the carrier held), refused whole with
+    // a console.warn disclosing the firing ceiling — a silent trim is a cap
+    // nobody can audit. Like LW-041a: cached group and onState stay
     // untouched, and no side effect runs — not the room-change seek cancel,
     // not the roster diff, not the store.
-    if (group.members === undefined) {
+    const membersWire = group.members;
+    const membersCount = Array.isArray(membersWire)
+      ? membersWire.length
+      : typeof membersWire === 'object' && membersWire !== null
+        ? Object.keys(membersWire).length
+        : -1;
+    if (membersCount < 0) {
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
+    if (membersCount > MAX_MEMBERS_PER_FRAME) {
+      SyncPlayClient.logCapFired('members', MAX_MEMBERS_PER_FRAME, membersCount);
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
+    // The `queue` arm of the same ceiling law (syncplay-042): a group_state
+    // MAY omit queue (hand-built frames do — normalizeQueue's ratified
+    // undefined), so only a PRESENT array is measured. Checked here, before
+    // the stamp guard and the room-change seek cancel, so the refusal stays
+    // pure — no side effect has run yet at this point in the handler.
+    if (Array.isArray(group.queue) && group.queue.length > MAX_QUEUE_ITEMS_PER_FRAME) {
+      SyncPlayClient.logCapFired('queue', MAX_QUEUE_ITEMS_PER_FRAME, group.queue.length);
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
@@ -3200,6 +3295,14 @@ export class SyncPlayClient {
       return;
     }
     const payload = msg as Partial<QueueBroadcastPayload>;
+    // S-sp-017 (finding syncplay-042): the broadcast maps every row through
+    // normalizeQueue exactly like the group_state queue arm, so it rides the
+    // same named ceiling — refuse whole, disclose, never trim silently.
+    if (Array.isArray(payload.queue) && payload.queue.length > MAX_QUEUE_ITEMS_PER_FRAME) {
+      SyncPlayClient.logCapFired('queue', MAX_QUEUE_ITEMS_PER_FRAME, payload.queue.length);
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
     const queue = SyncPlayClient.normalizeQueue(payload.queue);
     if (queue === undefined) {
       this.options.onFrameDropped?.('malformed', msg);
@@ -3403,6 +3506,15 @@ export class SyncPlayClient {
     // derivable — see SPEC §4 group_list reply block).
     const groups = payload.groups;
     if (!Array.isArray(groups)) {
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
+    // S-sp-017 (finding syncplay-042): the row-count ceiling rides the same
+    // refuse-whole-frame law as the group_state arms — server `MAX_GROUPS`
+    // (100) is policy, not a wire guarantee, and the filter/map below would
+    // otherwise normalize a hostile carrier's million-row list unbounded.
+    if (groups.length > MAX_GROUP_LIST_ROWS) {
+      SyncPlayClient.logCapFired('group_list', MAX_GROUP_LIST_ROWS, groups.length);
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }

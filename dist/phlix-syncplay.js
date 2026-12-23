@@ -273,7 +273,7 @@ function w(e) {
 	} };
 }
 // src/client.ts
-var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = class t {
+var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256, P = 2048, F = 512, I = class t {
 	constructor(e) {
 		var n;
 		c(this, "send", void 0), c(this, "now", void 0), c(this, "memberId", void 0), c(this, "memberName", void 0), c(this, "options", void 0), c(this, "timeSync", void 0), c(this, "seekThrottleMs", void 0), c(this, "seekWindowOpen", !1), c(this, "pendingSeek", null), c(this, "seekFlushTimer", null), c(this, "seekWindowDeadlineMs", 0), c(this, "group", null), c(this, "clampDuration", null), c(this, "stateFoldStamp", null), c(this, "intendsMembership", !0), c(this, "destroyed", !1), c(this, "lastPingSendTime", null), c(this, "connectionEpoch", 0), c(this, "pingEpoch", 0), c(this, "consecutiveSyncRejections", 0), c(this, "consecutiveUnansweredPings", 0), this.options = e, this.send = e.send, this.now = e.now, this.memberId = e.memberId, this.memberName = (n = e.memberName) == null ? "Host" : n, this.timeSync = new x(e.now), this.seekThrottleMs = t.parseSeekThrottleMs(e.seekThrottleMs);
@@ -567,9 +567,17 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			this.consecutiveSyncRejections += 1, (m = (h = this.options).onSyncDegraded) == null || m.call(h, this.consecutiveSyncRejections, "rejected_pong");
 		}
 	}
+	static logCapFired(e, t, n) {
+		console.warn(`[phlix/syncplay] ${e} cardinality ${n} exceeds protocol ceiling ${t} — frame refused whole (S-sp-017)`);
+	}
 	static normalizeMembers(e, t) {
-		return (Array.isArray(e) ? e.filter((e) => typeof e == "object" && !!e) : e && typeof e == "object" ? Object.entries(e).filter(([, e]) => typeof e == "object" && !!e).map(([e, t]) => u(u({}, t), {}, { id: e })) : []).map((e) => ({
-			id: typeof e.id == "string" ? e.id : "",
+		let n;
+		if (Array.isArray(e)) {
+			let t = e.filter((e) => typeof e == "object" && !!e && typeof e.id == "string");
+			t.length < e.length && console.warn(`[phlix/syncplay] members array: ${e.length - t.length} row(s) skipped (non-object or non-string id) — no '' mint (S-sp-017)`), n = t;
+		} else n = e && typeof e == "object" ? Object.entries(e).filter(([, e]) => typeof e == "object" && !!e).map(([e, t]) => u(u({}, t), {}, { id: e })) : [];
+		return n.map((e) => ({
+			id: e.id,
 			name: typeof e.name == "string" ? e.name : "",
 			is_host: e.id === t,
 			joined_at: typeof e.joined_at == "number" && Number.isFinite(e.joined_at) ? e.joined_at : 0
@@ -687,59 +695,70 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			(f = (p = this.options).onFrameDropped) == null || f.call(p, "malformed", e);
 			return;
 		}
-		if (l.members === void 0) {
-			var m, h;
-			(m = (h = this.options).onFrameDropped) == null || m.call(h, "malformed", e);
+		let m = l.members, h = Array.isArray(m) ? m.length : typeof m == "object" && m ? Object.keys(m).length : -1;
+		if (h < 0) {
+			var g, _;
+			(g = (_ = this.options).onFrameDropped) == null || g.call(_, "malformed", e);
 			return;
 		}
-		let g = l.group_id, _ = t.strOrNull(l.host_id), v = t.saneServerStamp(e.timestamp);
-		if (v !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === g && this.stateFoldStamp.stampMs - v > O) {
-			var y, b;
-			(y = (b = this.options).onFrameDropped) == null || y.call(b, "malformed", e);
+		if (h > 256) {
+			var v, y;
+			t.logCapFired("members", 256, h), (v = (y = this.options).onFrameDropped) == null || v.call(y, "malformed", e);
 			return;
 		}
-		this.group !== null && this.group.group_id !== g && (this.cancelSeekCoalescing(), this.clampDuration = null);
-		let x = this.group, S = t.normalizeMembers(l.members, _), C = t.strOrNull(l.current_media_id), w = t.nonnegOrNull(l.current_media_duration);
-		w !== null && w > 0 ? this.clampDuration = {
-			mediaId: C,
-			duration: w
-		} : (this.clampDuration === null || this.clampDuration.mediaId !== C) && (this.clampDuration = null), this.group = t.freezeGroup({
-			group_id: g,
+		if (Array.isArray(l.queue) && l.queue.length > 2048) {
+			var b, x;
+			t.logCapFired("queue", P, l.queue.length), (b = (x = this.options).onFrameDropped) == null || b.call(x, "malformed", e);
+			return;
+		}
+		let S = l.group_id, C = t.strOrNull(l.host_id), w = t.saneServerStamp(e.timestamp);
+		if (w !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === S && this.stateFoldStamp.stampMs - w > O) {
+			var T, E;
+			(T = (E = this.options).onFrameDropped) == null || T.call(E, "malformed", e);
+			return;
+		}
+		this.group !== null && this.group.group_id !== S && (this.cancelSeekCoalescing(), this.clampDuration = null);
+		let D = this.group, k = t.normalizeMembers(l.members, C), A = t.strOrNull(l.current_media_id), j = t.nonnegOrNull(l.current_media_duration);
+		j !== null && j > 0 ? this.clampDuration = {
+			mediaId: A,
+			duration: j
+		} : (this.clampDuration === null || this.clampDuration.mediaId !== A) && (this.clampDuration = null), this.group = t.freezeGroup({
+			group_id: S,
 			group_name: t.strOr(l.group_name, ""),
-			members: S,
+			members: k,
 			member_count: t.finiteOrUndefined(l.member_count),
-			host_id: _,
-			current_media_id: C,
-			current_media_duration: w,
+			host_id: C,
+			current_media_id: A,
+			current_media_duration: j,
 			playback_position: t.clampedPosition(l.playback_position, (n = (r = this.clampDuration) == null ? void 0 : r.duration) == null ? null : n),
 			playback_state: t.playbackState(l.playback_state),
 			queue: t.normalizeQueue(l.queue),
 			created_at: t.finiteOrUndefined(l.created_at),
 			last_activity_at: t.finiteOrUndefined(l.last_activity_at)
 		});
-		let T = this.pendingSeek;
-		if (T !== null) {
+		let M = this.pendingSeek;
+		if (M !== null) {
 			let e = this.group.playback_position;
-			(T.to >= T.from ? e >= T.to : e <= T.to) && this.cancelSeekCoalescing();
+			(M.to >= M.from ? e >= M.to : e <= M.to) && this.cancelSeekCoalescing();
 		}
-		if (v === void 0 ? this.stateFoldStamp !== null && this.stateFoldStamp.groupId !== g && (this.stateFoldStamp = null) : this.stateFoldStamp = {
-			groupId: g,
-			stampMs: v
-		}, x !== null && x.group_id === g) {
-			let e = new Set(S.map((e) => e.id));
-			for (let t of x.members) if (!e.has(t.id)) {
-				var E, D;
-				(E = (D = this.options).onMemberLeft) == null || E.call(D, {
+		if (w === void 0 ? this.stateFoldStamp !== null && this.stateFoldStamp.groupId !== S && (this.stateFoldStamp = null) : this.stateFoldStamp = {
+			groupId: S,
+			stampMs: w
+		}, D !== null && D.group_id === S) {
+			let e = new Set(k.map((e) => e.id));
+			for (let t of D.members) if (!e.has(t.id)) {
+				var N, F;
+				(N = (F = this.options).onMemberLeft) == null || N.call(F, {
 					id: t.id,
 					name: t.name
 				});
 			}
 		}
 		(i = (a = this.options).onState) == null || i.call(a, this.group, typeof c.your_id == "string" ? c.your_id : void 0);
-		let k = c.your_id;
-		if (typeof k == "string" && k !== this.memberId) {
-			var A, j;
-			(A = (j = this.options).onIdentityMismatch) == null || A.call(j, k, this.memberId);
+		let I = c.your_id;
+		if (typeof I == "string" && I !== this.memberId) {
+			var L, R;
+			(L = (R = this.options).onIdentityMismatch) == null || L.call(R, I, this.memberId);
 		}
 	}
 	handlePlayback(e, n) {
@@ -869,11 +888,17 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
 			return;
 		}
-		let s = e, c = t.normalizeQueue(s.queue);
-		if (c === void 0) {
-			var l, d;
-			(l = (d = this.options).onFrameDropped) == null || l.call(d, "malformed", e);
-		} else this.group = t.freezeGroup(u(u({}, i), {}, { queue: c })), (n = (r = this.options).onQueueChanged) == null || n.call(r, c);
+		let s = e;
+		if (Array.isArray(s.queue) && s.queue.length > 2048) {
+			var c, l;
+			t.logCapFired("queue", P, s.queue.length), (c = (l = this.options).onFrameDropped) == null || c.call(l, "malformed", e);
+			return;
+		}
+		let d = t.normalizeQueue(s.queue);
+		if (d === void 0) {
+			var f, p;
+			(f = (p = this.options).onFrameDropped) == null || f.call(p, "malformed", e);
+		} else this.group = t.freezeGroup(u(u({}, i), {}, { queue: d })), (n = (r = this.options).onQueueChanged) == null || n.call(r, d);
 	}
 	handleHostTransfer(e) {
 		var n, r;
@@ -945,7 +970,12 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
 			return;
 		}
-		let s = i.filter((e) => typeof e == "object" && !!e && typeof e.id == "string").map((e) => ({
+		if (i.length > 512) {
+			var s, c;
+			t.logCapFired("group_list", 512, i.length), (s = (c = this.options).onFrameDropped) == null || s.call(c, "malformed", e);
+			return;
+		}
+		let l = i.filter((e) => typeof e == "object" && !!e && typeof e.id == "string").map((e) => ({
 			id: e.id,
 			name: typeof e.name == "string" ? e.name : "",
 			member_count: t.finiteOr(e.member_count, 0),
@@ -953,12 +983,12 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			current_media: typeof e.current_media == "string" ? e.current_media : null,
 			is_playing: typeof e.is_playing == "boolean" && e.is_playing
 		}));
-		(n = (r = this.options).onGroupList) == null || n.call(r, s);
+		(n = (r = this.options).onGroupList) == null || n.call(r, l);
 	}
 	dispatch(e, t) {
 		this.send(d(e, t, this.now));
 	}
 };
-export { n as ALL_MESSAGE_TYPES, i as ALL_SYNCPLAY_ERROR_CODES, v as DRIFT_CORRECTION_FACTOR, b as DRIFT_RATE_MAX, y as DRIFT_RATE_MIN, g as MAX_ACCEPTABLE_RTT, h as OFFSET_SAMPLE_COUNT, S as PING_INTERVAL_MS, t as PROTOCOL_VERSION, _ as STABILITY_VARIANCE_THRESHOLD, e as SYNCPLAY_MESSAGE_TYPES, N as SyncPlayClient, x as TimeSync, f as decodeMessage, d as encodeMessage, p as isCanonicalFrame, a as isSyncPlayErrorCode, r as isValidMessageType, m as serializeMessage, w as startPinger, C as timePingAllowed };
+export { n as ALL_MESSAGE_TYPES, i as ALL_SYNCPLAY_ERROR_CODES, v as DRIFT_CORRECTION_FACTOR, b as DRIFT_RATE_MAX, y as DRIFT_RATE_MIN, g as MAX_ACCEPTABLE_RTT, F as MAX_GROUP_LIST_ROWS, N as MAX_MEMBERS_PER_FRAME, P as MAX_QUEUE_ITEMS_PER_FRAME, h as OFFSET_SAMPLE_COUNT, S as PING_INTERVAL_MS, t as PROTOCOL_VERSION, _ as STABILITY_VARIANCE_THRESHOLD, e as SYNCPLAY_MESSAGE_TYPES, I as SyncPlayClient, x as TimeSync, f as decodeMessage, d as encodeMessage, p as isCanonicalFrame, a as isSyncPlayErrorCode, r as isValidMessageType, m as serializeMessage, w as startPinger, C as timePingAllowed };
 
 //# sourceMappingURL=phlix-syncplay.js.map

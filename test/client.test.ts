@@ -1351,9 +1351,23 @@ describe('SyncPlayClient — handleGroupState edge cases', () => {
     expect(group?.members[0].joined_at).toBe(0);
   });
 
-  it('normalizes non-array members to empty array', () => {
-    const h = makeHarness();
-    h.client.handleIncoming({
+  it('refuses present-but-nonsense members (S-sp-017: not-array folds no longer mint an empty roster)', () => {
+    // Pin rotation, disclosed: this asserted the ratified fold-to-empty law
+    // ('normalizes non-array members to empty array'). syncplay-018 proved
+    // the fold destructive — a 'not-an-array' roster emptied the room model
+    // via mass onMemberLeft while the kinder absent-key spelling refused.
+    // The value now joins the absent key in the whole-frame refusal lane.
+    const drops: Array<{ reason: string; frame: unknown }> = [];
+    const states: SyncPlayGroup[] = [];
+    const client = new SyncPlayClient({
+      send: () => {},
+      now: () => 1000,
+      memberId: 'me',
+      memberName: 'Tester',
+      onFrameDropped: (reason, frame) => drops.push({ reason, frame }),
+      onState: (group) => states.push(group),
+    });
+    client.handleIncoming({
       type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
       protocol_version: 1,
       your_id: 'me',
@@ -1366,8 +1380,9 @@ describe('SyncPlayClient — handleGroupState edge cases', () => {
         playback_state: 'stopped',
       },
     });
-    const group = h.client.getGroup();
-    expect(group?.members).toEqual([]);
+    expect(drops.map((d) => d.reason)).toEqual(['malformed']);
+    expect(states).toHaveLength(0);
+    expect(client.getGroup()).toBeNull();
   });
 });
 
@@ -3202,20 +3217,19 @@ describe('SyncPlayClient — group_state WITHOUT the members key is refused whol
     expect(h.left).toHaveLength(0);
   });
 
-  it('present-but-wrong-type members keep the ratified fold-to-empty law (null folds [], no refusal)', () => {
+  it('present-but-wrong-type members now REFUSE the whole frame (S-sp-017 rotation of the fold-to-empty law)', () => {
+    // Pin rotation, disclosed: this asserted the ratified fold-to-empty law
+    // (null folded [], mass onMemberLeft). syncplay-018 convicted that
+    // inversion — the destructive nonsense fold while the kinder absent-key
+    // spelling refused — and S-sp-017 moves the null/'m'/5 spellings into the
+    // same whole-frame refusal lane as the omitted key. The seeded roster
+    // survives untouched.
     const h = membersKeyAbsentHarness();
     h.client.handleIncoming(frameWithoutMembers({ members: null }));
-    // The KEY is present — not this step's refusal class. normalizeMembers
-    // folds null to [] (ratified at 'normalizes non-array members to empty
-    // array'), so the fold legitimately lands an empty roster…
-    expect(h.drops).toHaveLength(0);
-    expect(h.states).toHaveLength(1);
-    expect(h.states[0]?.members).toEqual([]);
-    // …and the M-SYNCPLAY-16 same-room diff then announces each seeded
-    // member as left — honest per-code behavior for an EMPTY new roster
-    // claim, pinned so the refusal boundary (missing KEY) stays distinguish-
-    // able from the fold boundary (wrong-type value).
-    expect(h.left.map((m) => m.id)).toEqual(['host1', 'a', 'me']);
+    expect(h.drops.map((d) => d.reason)).toEqual(['malformed']);
+    expect(h.states).toHaveLength(0);
+    expect(h.left).toHaveLength(0);
+    expect(h.client.getGroup()?.members.map((m) => m.id)).toEqual(['host1', 'a', 'me']);
   });
 
   it('the honest zero-member spellings [] and {} are present keys — accepted, no refusal', () => {
