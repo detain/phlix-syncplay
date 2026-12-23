@@ -56,6 +56,12 @@
  *     for arithmetic self-consistency, and driven mechanically against the
  *     real `TimeSync` — the guard compares MATH, not just names (finding
  *     phlix-syncplay-015's second half).
+ *  6. (always) the transcription pin: the PHP legs' surfaces captured from
+ *     the estate (server alias pairs, shared dialect name->value pairs, hub
+ *     wire literals) are checked in as data and compared mechanically against
+ *     the src catalog and the §3 pairs — the equality a single-repo CI runner
+ *     CAN enforce. On an estate sweep leg 6 additionally re-parses the live
+ *     siblings and convicts a pin that has rotted against them.
  *
  * Checkout discovery: `PHLIX_SERVER_REPO` / `PHLIX_HUB_REPO` /
  * `PHLIX_SHARED_REPO` (absolute paths; a set-but-bad path throws at
@@ -67,6 +73,26 @@
  * therefore exercises the skip arms. Setting `PHLIX_DIALECT_GUARD_STRICT=1`
  * turns an invisible checkout RED — the estate cross-repo sweep flips that
  * from one machine to prove all legs at once.
+ *
+ * POSTURE STAMP (S-sp-035, finding syncplay-055, chosen deliberately as the
+ * smallest acceptance option): legs 2/2b/2c/3 are LOCAL-ONLY by construction.
+ * The hosted CI job (.github/workflows/ci.yml) checks out this repo alone, so
+ * the siblings are never visible there and those legs take their skip arms on
+ * every CI run — that is now stamped, not silent. The exact command that
+ * proves all of them at once is the estate sweep, run from a machine holding
+ * the three sibling checkouts:
+ *
+ *   PHLIX_DIALECT_GUARD_STRICT=1 npm run test:run -- test/dialectSsot.test.ts
+ *
+ * Under STRICT an invisible checkout is RED, so the sweep cannot green out
+ * vacuously. The hosted lane keeps real cross-repo teeth through leg 6: the
+ * PHP-side transcription is pinned as checked-in data and compared against
+ * the src catalog and the §3 pairs on EVERY run — a rename of a catalog
+ * member in this repo reddens CI with no sibling visible. (This supersedes
+ * the older note above that off-estate CI sees a src rename in leg 1 only:
+ * leg 6 convicts too.) A PHP-side rename this repo never touches still
+ * needs the estate sweep to convict — and leg 6's pin-vs-live arm reddens
+ * the sweep the moment the pin rots against the siblings.
  *
  * This guard lands GREEN: it adds no new wire law, it mechanizes the equality
  * the audit already proved, verified here at sibling tips phlix-server
@@ -299,6 +325,92 @@ const server = locateCheckout('phlix-server', 'PHLIX_SERVER_REPO');
 const hub = locateCheckout('phlix-hub', 'PHLIX_HUB_REPO');
 const shared = locateCheckout('phlix-shared', 'PHLIX_SHARED_REPO');
 
+/**
+ * Leg 6 pin data (S-sp-035): the PHP-side surfaces exactly as the parsers
+ * above read them from the estate on 2026-12-23 — phlix-server
+ * `735dba9b3a05c901864abe093df5d83d8a89175e`, phlix-shared
+ * `d63bd744bd29845823d497bf30e58664fae95dc5`, phlix-hub
+ * `e2da19f1ff250f8950fe25dd3e237f42ad134088`. Captured by re-running the
+ * leg-2/2b/3 parsers against those tips, never hand-typed: the pin is the
+ * transcription, the comparisons below are the law. Refreshing it is part of
+ * a legitimate PHP-side rename commit (estate sweep green proves the move);
+ * the pin-vs-live arm makes an un-refreshed, rotted pin LOUD on the next
+ * sweep rather than quietly historical.
+ */
+interface PhpAliasPair {
+  name: string;
+  target: string;
+}
+
+const PIN_SERVER_ALIASES: readonly PhpAliasPair[] = [
+  { name: 'TYPE_GROUP_CREATE', target: 'TYPE_GROUP_CREATE' },
+  { name: 'TYPE_GROUP_JOIN', target: 'TYPE_GROUP_JOIN' },
+  { name: 'TYPE_GROUP_LEAVE', target: 'TYPE_GROUP_LEAVE' },
+  { name: 'TYPE_GROUP_STATE', target: 'TYPE_GROUP_STATE' },
+  { name: 'TYPE_GROUP_LIST', target: 'TYPE_GROUP_LIST' },
+  { name: 'TYPE_PLAYBACK_PLAY', target: 'TYPE_PLAYBACK_PLAY' },
+  { name: 'TYPE_PLAYBACK_PAUSE', target: 'TYPE_PLAYBACK_PAUSE' },
+  { name: 'TYPE_PLAYBACK_SEEK', target: 'TYPE_PLAYBACK_SEEK' },
+  { name: 'TYPE_PLAYBACK_QUEUE', target: 'TYPE_PLAYBACK_QUEUE' },
+  { name: 'TYPE_PLAYBACK_SYNC', target: 'TYPE_PLAYBACK_SYNC' },
+  { name: 'TYPE_CHAT_MESSAGE', target: 'TYPE_CHAT_MESSAGE' },
+  { name: 'TYPE_CHAT_TYPING', target: 'TYPE_CHAT_TYPING' },
+  { name: 'TYPE_HOST_TRANSFER', target: 'TYPE_HOST_TRANSFER' },
+  { name: 'TYPE_HOST_ELECT', target: 'TYPE_HOST_ELECT' },
+  { name: 'TYPE_TIME_PING', target: 'TYPE_TIME_PING' },
+  { name: 'TYPE_TIME_PONG', target: 'TYPE_TIME_PONG' },
+  { name: 'TYPE_TIME_SYNC', target: 'TYPE_TIME_SYNC' },
+  { name: 'TYPE_ERROR', target: 'TYPE_ERROR' },
+  { name: 'TYPE_INFO', target: 'TYPE_INFO' },
+];
+
+/** The server leg carried ZERO literal-form consts at capture (alias era). */
+const PIN_SERVER_LITERAL_VALUES: readonly string[] = [];
+
+const PIN_DIALECT_PAIRS: readonly PhpConstPair[] = [
+  { name: 'TYPE_GROUP_CREATE', value: 'syncplay_group_create' },
+  { name: 'TYPE_GROUP_JOIN', value: 'syncplay_group_join' },
+  { name: 'TYPE_GROUP_LEAVE', value: 'syncplay_group_leave' },
+  { name: 'TYPE_GROUP_STATE', value: 'syncplay_group_state' },
+  { name: 'TYPE_GROUP_LIST', value: 'syncplay_group_list' },
+  { name: 'TYPE_PLAYBACK_PLAY', value: 'syncplay_playback_play' },
+  { name: 'TYPE_PLAYBACK_PAUSE', value: 'syncplay_playback_pause' },
+  { name: 'TYPE_PLAYBACK_SEEK', value: 'syncplay_playback_seek' },
+  { name: 'TYPE_PLAYBACK_QUEUE', value: 'syncplay_playback_queue' },
+  { name: 'TYPE_PLAYBACK_SYNC', value: 'syncplay_playback_sync' },
+  { name: 'TYPE_CHAT_MESSAGE', value: 'syncplay_chat' },
+  { name: 'TYPE_CHAT_TYPING', value: 'syncplay_typing' },
+  { name: 'TYPE_HOST_TRANSFER', value: 'syncplay_host_transfer' },
+  { name: 'TYPE_HOST_ELECT', value: 'syncplay_host_elect' },
+  { name: 'TYPE_TIME_PING', value: 'syncplay_time_ping' },
+  { name: 'TYPE_TIME_PONG', value: 'syncplay_time_pong' },
+  { name: 'TYPE_TIME_SYNC', value: 'syncplay_time_sync' },
+  { name: 'TYPE_ERROR', value: 'syncplay_error' },
+  { name: 'TYPE_INFO', value: 'syncplay_info' },
+];
+
+const PIN_HUB_LITERALS: readonly string[] = [
+  'syncplay_chat',
+  'syncplay_error',
+  'syncplay_group_create',
+  'syncplay_group_join',
+  'syncplay_group_leave',
+  'syncplay_group_list',
+  'syncplay_group_state',
+  'syncplay_host_elect',
+  'syncplay_host_transfer',
+  'syncplay_info',
+  'syncplay_playback_pause',
+  'syncplay_playback_play',
+  'syncplay_playback_queue',
+  'syncplay_playback_seek',
+  'syncplay_playback_sync',
+  'syncplay_time_ping',
+  'syncplay_time_pong',
+  'syncplay_time_sync',
+  'syncplay_typing',
+];
+
 describe('leg 1 — SPEC §3 table and the src catalog are one set (always on)', () => {
   it('every §3 wire string and every catalog member agree, both directions', () => {
     const rows = spec3WireNames();
@@ -456,6 +568,76 @@ describe('leg 3 — phlix-hub src/SyncPlay wire literals', () => {
     'SKIPPED: no phlix-hub checkout (PHLIX_HUB_REPO unset, no ../phlix-hub) — PHLIX_DIALECT_GUARD_STRICT=1 makes this red',
     () => {
       expect(hub.root).toBeNull();
+    },
+  );
+});
+
+describe('leg 6 — transcription pin: catalog parity enforced on the hosted lane (always on)', () => {
+  const allVisible = server.root !== null && hub.root !== null && shared.root !== null;
+
+  it('pinned dialect values equal the src catalog, both directions', () => {
+    expect(PIN_DIALECT_PAIRS.length, 'pin: duplicate dialect names').toBe(
+      new Set(PIN_DIALECT_PAIRS.map((p) => p.name)).size,
+    );
+    expect(sortedUnique(PIN_DIALECT_PAIRS.map((p) => p.value))).toEqual(CATALOG_SORTED);
+  });
+
+  it('pinned dialect pairs equal SPEC §3 through the name exceptions (crossing convicts)', () => {
+    const mapped = PIN_DIALECT_PAIRS.map((p) => ({
+      name: catalogNameForPhpConst(p.name),
+      value: p.value,
+    }));
+    expectPairsEqual(mapped, spec3Pairs(), 'pinned SyncPlayDialect <-> SPEC §3');
+  });
+
+  it('pinned hub wire literals equal the src catalog, both directions', () => {
+    expect(PIN_HUB_LITERALS.length, 'pin: duplicate hub literals').toBe(
+      new Set(PIN_HUB_LITERALS).size,
+    );
+    expect(sortedUnique(PIN_HUB_LITERALS)).toEqual(CATALOG_SORTED);
+  });
+
+  it('pinned server aliases are identity pairs over the dialect name set', () => {
+    const dialectNames = PIN_DIALECT_PAIRS.map((p) => p.name);
+    expect(sortedUnique(PIN_SERVER_ALIASES.map((a) => a.name))).toEqual(sortedUnique(dialectNames));
+    for (const alias of PIN_SERVER_ALIASES) {
+      expect(alias.target, `pin: crossed alias ${alias.name}`).toBe(alias.name);
+    }
+    // The capture era is the alias era: literal-form server consts would ride
+    // the same both-direction value check the dialect pin already carries.
+    for (const value of PIN_SERVER_LITERAL_VALUES) {
+      expect(CATALOG_SORTED, `pin: foreign literal-form server value ${value}`).toContain(value);
+    }
+  });
+
+  it('the pinned surfaces are the full catalog size (a pin cannot shrink to hide)', () => {
+    expect(PIN_DIALECT_PAIRS.length).toBe(CATALOG.length);
+    expect(PIN_HUB_LITERALS.length).toBe(CATALOG.length);
+    expect(PIN_SERVER_ALIASES.length + PIN_SERVER_LITERAL_VALUES.length).toBe(CATALOG.length);
+  });
+
+  it.runIf(allVisible)(
+    'pin is fresh against the live estate siblings (rot convict on the sweep)',
+    () => {
+      if (server.root === null || hub.root === null || shared.root === null) {
+        throw new Error('unreachable — leg visibility flipped');
+      }
+      const serverText = readTarget(server, 'src/Session/SyncPlay/Messages.php');
+      expect(aliasTypePairs(serverText)).toEqual([...PIN_SERVER_ALIASES]);
+      expect(literalTypePairs(serverText).map((p) => p.value)).toEqual([
+        ...PIN_SERVER_LITERAL_VALUES,
+      ]);
+      expect(literalTypePairs(readTarget(shared, 'src/Relay/SyncPlayDialect.php'))).toEqual([
+        ...PIN_DIALECT_PAIRS,
+      ]);
+      expect(sortedUnique(hubWireLiterals(hub.root))).toEqual([...PIN_HUB_LITERALS]);
+    },
+  );
+
+  it.skipIf(allVisible)(
+    'SKIPPED: pin-vs-live freshness needs ALL THREE siblings visible — run the stamped estate sweep to flip this',
+    () => {
+      expect(allVisible).toBe(false);
     },
   );
 });

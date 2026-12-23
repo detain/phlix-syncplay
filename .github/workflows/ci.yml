@@ -79,6 +79,19 @@ jobs:
         # Coverage is ADVISORY ONLY: no thresholds are enforced, and a future
         # ratchet must be introduced deliberately in vite.config.ts (see
         # coverage.thresholds), not silently by editing this step.
+        #
+        # Dialect-guard posture (syncplay-055, stamped by S-sp-035 — the
+        # deliberately-chosen smallest option over a sibling-checkout guard
+        # job): test/dialectSsot.test.ts legs 2/2b/2c/3 are LOCAL-ONLY. This
+        # job checks out one repo, so those legs take their skip arms here —
+        # by design, and the skip-test names say so. The always-on legs run
+        # on this lane, including leg 6, which pins the PHP-side transcription
+        # as checked-in data: catalog parity IS mechanically enforced on
+        # hosted CI. Re-proving the live siblings is the estate sweep, from a
+        # machine holding ../phlix-server, ../phlix-shared and ../phlix-hub:
+        #   PHLIX_DIALECT_GUARD_STRICT=1 npm run test:run -- test/dialectSsot.test.ts
+        # (STRICT turns any invisible checkout RED — see the header stamp in
+        # that file; no silent-permanent-skip remains on either side.)
 
       - name: Upload coverage to Codacy
         if: matrix.node == '24'
