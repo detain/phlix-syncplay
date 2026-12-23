@@ -198,6 +198,22 @@ documented per-surface deviations.
 | ERROR           | `syncplay_error`           | server → client  |
 | INFO            | `syncplay_info`            | server → client  |
 
+> **The `time_sync` request seam (`:8097` only).** The `both` on this row is
+> load-bearing for this library: `SyncPlayClient.requestTimeSync()` ships the
+> member's request — a BARE frame, no `group_id`/`member_id` (identity is
+> server-derived, S289, and the §4.5 reply block names the field set the
+> request buys) — and the unicast reply documented in §4.5 arrives through
+> the same class's `handleTimeSync` → `onTimeSync`. Carrier gating: the
+> `:8097` server registers the inbound handler (`phlix-server`
+> `SyncPlayManager::handleTimeSync()`,
+> `src/Session/SyncPlay/SyncPlayManager.php:1907`, emit `:1931` @ `735dba9b`);
+> the hub `:8804` relay tracks no server clock and answers the request
+> LOUDLY with `hub.protocol_unsupported` ("use syncplay_time_ping",
+> `phlix-hub` `src/SyncPlay/SyncPlayRelayWorker.php:1744-1752` @ `7b47cac9`)
+> — a documented deferral, not a retryable failure. The seam is therefore
+> `:8097`-only guidance: on the hub lane `syncplay_time_ping` remains the
+> only time-sync request a client can ship.
+
 ---
 
 ## 4. Message payloads (exact wire fields)

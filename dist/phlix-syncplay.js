@@ -447,6 +447,9 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 		let t = Math.trunc(this.now());
 		C(this.lastPingSendTime, t) && (this.lastPingSendTime = t, this.pingEpoch = this.connectionEpoch, this.dispatch(e.TIME_PING, { client_time: t }));
 	}
+	requestTimeSync() {
+		return !this.destroyed && (this.dispatch(e.TIME_SYNC, {}), !0);
+	}
 	onDisconnect() {
 		var e, t;
 		this.destroyed || (this.cancelSeekCoalescing(), this.connectionEpoch += 1, this.timeSync.reset(), this.consecutiveSyncRejections = 0, this.group = null, this.lastPingSendTime = null, (e = (t = this.options).onDisconnect) == null || e.call(t));

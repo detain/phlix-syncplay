@@ -1508,6 +1508,54 @@ export class SyncPlayClient {
     this.dispatch(SYNCPLAY_MESSAGE_TYPES.TIME_PING, { client_time: t1 });
   }
 
+  /**
+   * Ask the server for THIS member's sync-STATE advisory (`syncplay_time_sync`
+   * — SPEC §3's `both` row, §4.5): the seam the reply path always had a
+   * consumer for and never had a sender for (finding syncplay-008). The
+   * library already fully processes the answer (`handleTimeSync` →
+   * {@link SyncPlayClientOptions.onTimeSync}); this is the request half.
+   *
+   * The frame is BARE — `{}` over the §1 envelope, the shape the server's own
+   * handler test feeds it (`phlix-server`
+   * `tests/Unit/Session/SyncPlay/SyncPlayManagerTest.php:1175` @ `735dba9b`
+   * sends `['type' => Messages::TYPE_TIME_SYNC]`). No `group_id`/`member_id`
+   * is invented here: `handleTimeSync()` derives the requester from the
+   * AUTHENTICATED CONNECTION and ignores a payload `member_id` (S289;
+   * `src/Session/SyncPlay/SyncPlayManager.php:1907`, emit `:1931` @ `735dba9b`),
+   * so a client-asserted identity on this frame has no honest reader.
+   *
+   * No correlation, no wait: there is no request id on the wire (SPEC §4
+   * "Known limits — no frame dedupe field"), so `true` means the frame was
+   * handed to the `send` sink — the same egress law as {@link listGroups}.
+   * The reply arrives whenever it arrives, and a second request while one is
+   * in flight simply buys a second advisory. Outside a room the server
+   * answers `NOT_IN_GROUP` on {@link SyncPlayClientOptions.onError} rather
+   * than saying nothing, so no local gate is needed to make that refusal
+   * observable — and none is wanted, because a gate here would swallow the
+   * honest error the carrier chose.
+   *
+   * CARRIER LAW — `:8097` ONLY. The hub `:8804` relay holds no server-clock
+   * state and answers this request loudly with `hub.protocol_unsupported`
+   * ("…use syncplay_time_ping", `phlix-hub`
+   * `src/SyncPlay/SyncPlayRelayWorker.php:1744-1752` @ `7b47cac9`), a
+   * documented deferral, not a bug to retry: on that carrier {@link pingTime}
+   * is the only lawful time-sync request.
+   *
+   * What it buys that `pingTime()` does not: the ping paces THIS client's own
+   * estimator (single-flight, M-SYNCPLAY-13); this request reads the server's
+   * snapshot of the member's sync state — a re-prime check after a resume or
+   * a reconnect, on demand, without waiting out a ping cadence.
+   */
+  requestTimeSync(): boolean {
+    // LW-046: a destroyed client owns no connection and no slots — ship
+    // nothing (the `listGroups()` bare-request precedent).
+    if (this.destroyed) {
+      return false;
+    }
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.TIME_SYNC, {});
+    return true;
+  }
+
   // --- Connection lifecycle ------------------------------------------------
 
   /**

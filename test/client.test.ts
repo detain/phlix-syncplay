@@ -205,6 +205,99 @@ describe('SyncPlayClient — time sync', () => {
     // rtt = 2001 - 2000 = 1, oneWay 0, offset = 2100 - 2000 + 0 = 100 (weight 1).
     expect(h.client.getTimeSync().getOffset()).toBe(100);
   });
+
+  // S-sp-010 (finding syncplay-008): the public time_sync REQUEST seam. The
+  // reply path (handleTimeSync → onTimeSync) always existed; this is the
+  // sender it was waiting for. The doubled socket below round-trips BOTH
+  // halves: the bare canonical frame out, the server's unicast reply in.
+  it('requestTimeSync ships the bare canonical frame — envelope only, no fabricated identity', () => {
+    const h = makeHarness();
+    expect(h.client.requestTimeSync()).toBe(true);
+    expect(h.sent).toHaveLength(1);
+    // The shape the server's own handler test feeds its inbound arm
+    // (phlix-server tests SyncPlayManagerTest.php:1175 @ 735dba9b sends
+    // `['type' => Messages::TYPE_TIME_SYNC]`): identity is server-derived
+    // (S289), so no group_id/member_id is invented client-side.
+    expect(h.sent[0]).toEqual({
+      type: 'syncplay_time_sync',
+      protocol_version: 1,
+      timestamp: 1000,
+    });
+  });
+
+  it('requestTimeSync is callable outside a group (the carrier answers NOT_IN_GROUP on the error rail)', () => {
+    const h = makeHarness();
+    // No group_state was ever folded — the seam still ships. The server-side
+    // gate produces the honest error frame; no local gate swallows it.
+    expect(h.client.requestTimeSync()).toBe(true);
+    expect(h.sent[0]).toMatchObject({ type: 'syncplay_time_sync' });
+  });
+
+  it('requestTimeSync returns false on a destroyed instance and ships nothing (LW-046 inert law)', () => {
+    const h = makeHarness();
+    h.client.destroy();
+    expect(h.client.requestTimeSync()).toBe(false);
+    expect(h.sent).toHaveLength(0);
+  });
+
+  it('requestTimeSync round-trips: the existing private reply path consumes the server unicast', () => {
+    const h = makeHarness();
+    const states: TimeSyncState[] = [];
+    const client = new SyncPlayClient({
+      send: (m) => h.sent.push(m),
+      now: () => 1000,
+      memberId: 'me',
+      onTimeSync: (s) => states.push(s),
+    });
+    client.requestTimeSync();
+    // Outbound half: the doubled socket saw exactly the canonical request.
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0].type).toBe('syncplay_time_sync');
+    // Inbound half: the unicast reply the :8097 emit builds
+    // (SyncPlayManager.php:1931 @ 735dba9b — seven fields, mixed units,
+    // server_time in SECONDS) rides the EXISTING handleTimeSync path; this
+    // step added zero inbound code.
+    client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.TIME_SYNC,
+      protocol_version: 1,
+      timestamp: 1000,
+      member_id: 'me',
+      group_id: 'sp_abc',
+      server_time: 1700000000,
+      offset_ms: 0,
+      latency_ms: 0,
+      drift_rate: 1.0,
+      is_stable: false,
+    });
+    expect(states).toHaveLength(1);
+    expect(states[0]).toEqual({
+      memberId: 'me',
+      groupId: 'sp_abc',
+      serverTimeSec: 1700000000,
+      offsetMs: 0,
+      latencyMs: 0,
+      driftRate: 1,
+      isStable: false,
+    });
+  });
+
+  it('the hub :8804 refusal (hub.protocol_unsupported) arrives as an ordinary error frame', () => {
+    // Carrier law: the seam is :8097-only. The hub relay holds no server
+    // clock and answers the request loudly with hub.protocol_unsupported
+    // (phlix-hub SyncPlayRelayWorker.php:1744-1754 @ 7b47cac9) — the client
+    // surfaces that as a normal error, never a crash and never a retry law.
+    const h = makeHarness();
+    h.client.requestTimeSync();
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.ERROR,
+      protocol_version: 1,
+      timestamp: 1000,
+      error_code: 'hub.protocol_unsupported',
+      message: 'The hub relay does not track server clock state; use syncplay_time_ping',
+    });
+    expect(h.errors).toHaveLength(1);
+    expect(h.errors[0].code).toBe('hub.protocol_unsupported');
+  });
 });
 
 describe('SyncPlayClient — playback commands inbound', () => {

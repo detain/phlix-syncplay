@@ -510,6 +510,16 @@ previous rate).
 > pacing (the suggested ~10–30 s) is consumer-scheduled SECONDS, client law
 > not wire shape, and a call with a ping outstanding is ignored (SPEC §10.1).
 
+Two request seams, one carrier rule: `pingTime()` (above) drives THIS client's
+estimator through ping/pong and is lawful on both carriers. `requestTimeSync()`
+asks the server for the §4.5 sync-STATE advisory — a bare `syncplay_time_sync`
+frame, answered by a unicast on `onTimeSync` — and is **`:8097`-only**: the hub
+`:8804` relay tracks no server clock and answers it with
+`hub.protocol_unsupported` ("use syncplay_time_ping", `phlix-hub`
+`SyncPlayRelayWorker.php:1744`), a documented deferral, not a retryable
+failure. Build hub-lane re-prime on `pingTime()`; keep `requestTimeSync()`
+behind a carrier check.
+
 One application law for `getAdjustedPosition()`: it advances the playhead
 unconditionally from the last commanded position on the corrected clock. Call
 it ONLY while the group's `playback_state` is playing — while paused, HOLD the
