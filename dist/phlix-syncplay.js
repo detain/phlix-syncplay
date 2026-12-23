@@ -726,18 +726,23 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", n);
 			return;
 		}
-		if ((typeof n.member_id == "string" ? n.member_id : void 0) === this.memberId) return;
-		let s = this.positionOrDrop(n.position);
-		if (s === null) {
-			var c, l;
-			(c = (l = this.options).onFrameDropped) == null || c.call(l, "malformed", n);
+		if (typeof n.member_id != "string") {
+			var s, c;
+			(s = (c = this.options).onFrameDropped) == null || s.call(c, "malformed", n);
 			return;
 		}
-		let u = t.serverTimeOrNow(n.server_time, () => this.getSynchronizedTime());
+		if (n.member_id === this.memberId) return;
+		let l = this.positionOrDrop(n.position);
+		if (l === null) {
+			var u, d;
+			(u = (d = this.options).onFrameDropped) == null || u.call(d, "malformed", n);
+			return;
+		}
+		let f = t.serverTimeOrNow(n.server_time, () => this.getSynchronizedTime());
 		(r = (i = this.options).onPlaybackCommand) == null || r.call(i, {
 			type: e,
-			position: s,
-			serverTime: u
+			position: l,
+			serverTime: f
 		});
 	}
 	handleSeek(e) {
@@ -747,18 +752,23 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 			(i = (a = this.options).onFrameDropped) == null || i.call(a, "malformed", e);
 			return;
 		}
-		if ((typeof e.member_id == "string" ? e.member_id : void 0) === this.memberId) return;
-		let o = this.positionOrDrop(e.to_position);
-		if (o === null) {
-			var s, c;
-			(s = (c = this.options).onFrameDropped) == null || s.call(c, "malformed", e);
+		if (typeof e.member_id != "string") {
+			var o, s;
+			(o = (s = this.options).onFrameDropped) == null || o.call(s, "malformed", e);
 			return;
 		}
-		let l = t.serverTimeOrNow(e.server_time, () => this.getSynchronizedTime());
+		if (e.member_id === this.memberId) return;
+		let c = this.positionOrDrop(e.to_position);
+		if (c === null) {
+			var l, u;
+			(l = (u = this.options).onFrameDropped) == null || l.call(u, "malformed", e);
+			return;
+		}
+		let d = t.serverTimeOrNow(e.server_time, () => this.getSynchronizedTime());
 		(n = (r = this.options).onPlaybackCommand) == null || n.call(r, {
 			type: "seek",
-			position: o,
-			serverTime: l
+			position: c,
+			serverTime: d
 		});
 	}
 	handleHostElect(e) {

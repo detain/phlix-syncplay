@@ -279,10 +279,16 @@ function forcedInvalidFor(type: string, rng: Rng): InvalidArm[] {
       return arms.concat([
         (() => { const f = base(); f.position = pick(rng, [-1, 'x', NaN, Infinity, null, {}]); return { frame: f, note: 'position refused domain' }; })(),
         (() => { const f = base(); delete f.position; return { frame: f, note: 'position absent' }; })(),
+        // S-sp-008 (syncplay-006): command arms now gate member_id like the
+        // state/chat/typing family — identity-less frames refuse, never apply.
+        (() => { const f = base(); delete f.member_id; return { frame: f, note: 'S-sp-008 command member_id absent' }; })(),
+        (() => { const f = base(); f.member_id = {}; return { frame: f, note: 'S-sp-008 command member_id not string' }; })(),
       ]);
     case SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SEEK:
       return arms.concat([
         (() => { const f = base(); f.to_position = -1; return { frame: f, note: 'to_position negative' }; })(),
+        (() => { const f = base(); delete f.member_id; return { frame: f, note: 'S-sp-008 seek member_id absent' }; })(),
+        (() => { const f = base(); f.member_id = null; return { frame: f, note: 'S-sp-008 seek member_id null' }; })(),
       ]);
     case SYNCPLAY_MESSAGE_TYPES.PLAYBACK_QUEUE:
       return arms.concat([

@@ -3117,6 +3117,44 @@ describe('SyncPlayClient — identity refusal, state clamps, streak reset, group
     expect(h.drops.map((d) => d.reason)).toEqual(['malformed', 'malformed']);
   });
 
+  it('S-sp-008 (syncplay-006): play/pause/seek without a string member_id are refused+logged, never applied as locally-originated', () => {
+    // Pre-fix the `typeof === 'string' ? … : undefined` fold on these two
+    // senders fed ONLY the echo comparison and was never gated, so a carrier
+    // that strips member_id delivered a foreign command as if it came from an
+    // attributable peer — echo-suppression defeatable at the seam. The
+    // LW-041b identity law now covers the command family too.
+    const h = guardHarness(true);
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PLAY, protocol_version: 1,
+      position: 5000, server_time: 1000,
+    });
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PAUSE, protocol_version: 1,
+      member_id: 42, position: 5000, server_time: 1000,
+    });
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SEEK, protocol_version: 1,
+      to_position: 9000, server_time: 1000,
+    });
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SEEK, protocol_version: 1,
+      member_id: null, to_position: 9000, server_time: 1000,
+    });
+    expect(h.commands).toHaveLength(0);
+    expect(h.drops.map((d) => d.reason)).toEqual([
+      'malformed', 'malformed', 'malformed', 'malformed',
+    ]);
+    // Positive control — the tightening is a TYPE/PRESENCE gate, not a
+    // truthiness gate: a healthy server-stamped peer frame still delivers
+    // (both live carriers always stamp a string id; consumers unaffected).
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PLAY, protocol_version: 1,
+      member_id: 'host1', position: 5000, server_time: 1000,
+    });
+    expect(h.commands).toEqual([{ type: 'play', position: 5000, serverTime: 1000 }]);
+    expect(h.drops).toHaveLength(4);
+  });
+
   it('LW-042: the group_state fold CLAMPS playback_position (floor 0, ceiling the same fold\'s duration)', () => {
     const h = guardHarness(false);
     h.client.handleIncoming(guardGroupState({ playback_position: 47_000_000 }));

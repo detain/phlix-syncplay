@@ -2543,7 +2543,20 @@ export class SyncPlayClient {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    const senderId = typeof msg.member_id === 'string' ? msg.member_id : undefined;
+    // S-sp-008 (finding syncplay-006): the LW-041b identity law now covers
+    // COMMAND frames too. Pre-fix the non-string fold (`: undefined`) fed
+    // ONLY the echo comparison below and was never gated, so a carrier that
+    // strips `member_id` delivered the command as if a peer sent it —
+    // echo-suppression defeatable at the seam. Both live servers always
+    // stamp a string member_id (verified: phlix-server SyncPlayManager.php
+    // rebroadcast blocks; hub :8804 forwards it), so refusing an
+    // identity-less command is patch-level and healthy consumers are
+    // unaffected.
+    if (typeof msg.member_id !== 'string') {
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
+    const senderId = msg.member_id;
     // Ignore our own echoed command (the server excludes the sender, but be safe).
     // SECURITY (see SPEC §9.1): suppression keys on `member_id`, so this is safe
     // ONLY because the server is expected to set the true (authenticated) sender
@@ -2577,7 +2590,14 @@ export class SyncPlayClient {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    const senderId = typeof msg.member_id === 'string' ? msg.member_id : undefined;
+    // S-sp-008 (finding syncplay-006): see handlePlayback — same law on the
+    // seek arm. A stripped/non-string member_id is refused+logged, never
+    // applied as locally-originated.
+    if (typeof msg.member_id !== 'string') {
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
+    const senderId = msg.member_id;
     // SECURITY (see SPEC §9.1): same dependency as handlePlayback — keying
     // echo-suppression on `member_id` is safe ONLY because the server sets the
     // true authenticated sender id on rebroadcast; a spoofed id would otherwise
