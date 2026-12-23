@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { SyncPlayClient, type PlaybackCommand } from '../src/client';
 import { encodeMessage, serializeMessage } from '../src/framing';
 import { PING_INTERVAL_MS, startPinger } from '../src/time-sync';
-import { SYNCPLAY_MESSAGE_TYPES, type GroupListSummaryRow, type PlaybackQueueItem, type RawMessage, type SyncPlayGroup, type TimeSyncPayload, type TimeSyncState, type UnknownFrame } from '../src/messages';
+import { SYNCPLAY_MESSAGE_TYPES, type GroupListSummaryRow, type PlaybackQueueItem, type RawMessage, type SyncPlayGroup, type SyncPlayGroupWire, type SyncPlayMember, type TimeSyncPayload, type TimeSyncState, type UnknownFrame } from '../src/messages';
 
 /** A fake transport + clock harness. */
 function makeHarness(memberId = 'me') {
@@ -57,7 +57,33 @@ function makeHarness(memberId = 'me') {
   return { client, sent, clock, states, syncs, commands, errors, joined, left, degraded, degradedEvents, hostChanges, disconnects, unknown };
 }
 
+/**
+ * The PRIMARY group_state fixture, in the LIVE wire spelling (syncplay-016):
+ * `group.members` is the DICTIONARY keyed by member id that phlix-server
+ * `GroupState::getState()` has emitted since the initial SyncPlay commit —
+ * not the array spelling, which is this library's own normalized model. The
+ * field roster and order mirror `getState()` exactly, and member rows carry
+ * only the four keys it stamps, with `joined_at` in UNIX **seconds** like
+ * every live value (SPEC §4 field-family (ii)) — `joined_at` is never absent
+ * on the wire. A self-hosted room therefore has ONE row: the array fixture's
+ * duplicate-id pair was a fixture artifact, not a wire shape. Insertion order
+ * stays host-first so the roster-diff and is_host pins fold in the order they
+ * always pinned. The ARRAY dialect remains exercised as the secondary
+ * spelling by test/s416DictMembers.test.ts and the hand-built frames below.
+ */
 function groupStateMessage(hostId: string, yourId: string): RawMessage {
+  const members: Record<string, SyncPlayMember> = {
+    [hostId]: {
+      id: hostId,
+      name: hostId === 'me' ? 'Tester' : 'Host',
+      is_host: true,
+      joined_at: hostId === 'me' ? 1700000001 : 1700000000,
+    },
+  };
+  if (hostId !== 'me') {
+    members.me = { id: 'me', name: 'Tester', is_host: false, joined_at: 1700000001 };
+  }
+
   return {
     type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
     protocol_version: 1,
@@ -65,18 +91,16 @@ function groupStateMessage(hostId: string, yourId: string): RawMessage {
     group: {
       group_id: 'sp_abc',
       group_name: 'Movie Night',
-      member_count: 2,
+      member_count: Object.keys(members).length,
+      members,
       host_id: hostId,
       current_media_id: 'media_1',
       current_media_duration: 0,
       playback_position: 0,
       playback_state: 'paused',
+      queue: [],
       created_at: 1700000000,
       last_activity_at: 1700000000,
-      members: [
-        { id: hostId, name: 'Host', is_host: true, joined_at: 1 },
-        { id: 'me', name: 'Tester', is_host: false, joined_at: 2 },
-      ],
     },
   };
 }
@@ -84,7 +108,7 @@ function groupStateMessage(hostId: string, yourId: string): RawMessage {
 /** Same GROUP_STATE shape, with an explicit non-zero cached playback_position. */
 function groupStateMessageAt(hostId: string, yourId: string, playbackPosition: number): RawMessage {
   const frame = groupStateMessage(hostId, yourId);
-  return { ...frame, group: { ...(frame.group as SyncPlayGroup), playback_position: playbackPosition } };
+  return { ...frame, group: { ...(frame.group as SyncPlayGroupWire), playback_position: playbackPosition } };
 }
 
 describe('SyncPlayClient — group management sends', () => {
@@ -2965,7 +2989,18 @@ describe('SyncPlayClient — unanswered pings age out into a degraded signal (S-
 });
 
 describe('SyncPlayClient — onMemberLeft roster diff (W-min124 M-SYNCPLAY-16, review syncplay__gameux m5)', () => {
+  /**
+   * The roster-diff frame in the LIVE dict spelling (syncplay-016): keyed by
+   * member id, rows carrying exactly `getState()`'s four keys with `joined_at`
+   * in real UNIX-seconds magnitude (a `0`/`1`/`2` counter is not a snapshot
+   * value). Insertion order keeps the host first, so the folded roster order
+   * the pins below assert is unchanged from the array fixture.
+   */
   function rosterState(roster: Array<{ id: string; name: string }>, groupId = 'sp_abc'): RawMessage {
+    const members: Record<string, SyncPlayMember> = {};
+    roster.forEach((m, i) => {
+      members[m.id] = { id: m.id, name: m.name, is_host: i === 0, joined_at: 1700000000 + i };
+    });
     return {
       type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
       protocol_version: 1,
@@ -2973,7 +3008,8 @@ describe('SyncPlayClient — onMemberLeft roster diff (W-min124 M-SYNCPLAY-16, r
       group: {
         group_id: groupId,
         host_id: roster[0]?.id ?? null,
-        members: roster.map((m, i) => ({ ...m, is_host: i === 0, joined_at: i })),
+        member_count: roster.length,
+        members,
       },
     };
   }
@@ -3996,7 +4032,7 @@ describe('SyncPlayClient — opportunistic monotonic-stamp guard on state folds 
     return {
       ...frame,
       timestamp: stampMs as number,
-      group: { ...(frame.group as SyncPlayGroup), group_id: groupId },
+      group: { ...(frame.group as SyncPlayGroupWire), group_id: groupId },
     };
   }
 
@@ -4016,7 +4052,7 @@ describe('SyncPlayClient — opportunistic monotonic-stamp guard on state folds 
     const replay = {
       ...stampedStateFrame(S - 10_000, 1_000),
       your_id: 'ghost-of-me',
-      group: { ...(stampedStateFrame(S - 10_000, 1_000).group as SyncPlayGroup), members: [{ id: 'host1', name: 'Host', is_host: true, joined_at: 1 }] },
+      group: { ...(stampedStateFrame(S - 10_000, 1_000).group as SyncPlayGroupWire), members: [{ id: 'host1', name: 'Host', is_host: true, joined_at: 1 }] },
     };
     h.client.handleIncoming(replay);
     expect(h.drops).toEqual([{ reason: 'malformed', frame: replay }]); // LW-044 whole-frame refusal vocabulary
@@ -4342,7 +4378,7 @@ describe('SyncPlayClient — host_elect re-announcing the CURRENT host is a no-o
     // (same host, already folded) AND names a member present in the roster
     // as departing — the roster shrink is a real change and keeps its fire;
     // the guard must not swallow it.
-    const base = groupStateMessage('host1', 'me').group as SyncPlayGroup;
+    const base = groupStateMessage('host1', 'me').group as SyncPlayGroupWire;
     h.client.handleIncoming({
       type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
       protocol_version: 1,

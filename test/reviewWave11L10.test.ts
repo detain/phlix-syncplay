@@ -78,10 +78,16 @@ function makeHarness(seekThrottleMs?: number, sendHook?: (m: RawMessage, h: Harn
         host_id: 'host1',
         playback_position: 0,
         playback_state: 'playing',
-        members: [
-          { id: 'host1', name: 'Host', is_host: true, is_playing: true },
-          { id: 'me', name: 'Tester', is_host: false, is_playing: false },
-        ],
+        // syncplay-016 fidelity (S-sp-015): the LIVE spelling is the
+        // getState() DICT keyed by member id, and a member row carries
+        // EXACTLY the four keys `GroupState::getState()` stamps. `is_playing`
+        // never appears on a group_state member row (it belongs to
+        // playback_sync and the group_list summary) and `joined_at` is never
+        // absent — stamped in UNIX seconds, like every live value.
+        members: {
+          host1: { id: 'host1', name: 'Host', is_host: true, joined_at: 1700000000 },
+          me: { id: 'me', name: 'Tester', is_host: false, joined_at: 1700000001 },
+        },
       },
     } as RawMessage);
   return h;
