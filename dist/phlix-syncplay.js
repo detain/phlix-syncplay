@@ -828,11 +828,16 @@ var T = 250, E = 2e3, D = class t {
 	}
 	handleHostTransfer(e) {
 		var n, r;
-		let i = e;
-		if (typeof i.current_host_id != "string" || typeof i.new_host_id != "string") {
-			var a, o;
-			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
-		} else this.group !== null && (this.group = t.foldHostId(this.group, i.new_host_id)), (n = (r = this.options).onHostTransfer) == null || n.call(r, i.current_host_id, i.new_host_id);
+		if (this.group === null) {
+			var i, a;
+			(i = (a = this.options).onFrameDropped) == null || i.call(a, "malformed", e);
+			return;
+		}
+		let o = e;
+		if (typeof o.current_host_id != "string" || typeof o.new_host_id != "string") {
+			var s, c;
+			(s = (c = this.options).onFrameDropped) == null || s.call(c, "malformed", e);
+		} else this.group = t.foldHostId(this.group, o.new_host_id), (n = (r = this.options).onHostTransfer) == null || n.call(r, o.current_host_id, o.new_host_id);
 	}
 	handlePlaybackSync(e) {
 		var n, r;

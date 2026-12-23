@@ -2637,14 +2637,25 @@ export class SyncPlayClient {
   }
 
   private handleHostTransfer(msg: RawMessage): void {
+    // LW-044 (SPEC §4 Grouped-delivery law, unified posture — finding
+    // phlix-syncplay-043): a transfer names two members of the room the
+    // broadcast fans out to, and the fold below is a roster rewrite — a client
+    // with no group receiving one is post-leave in-flight delivery, so it is
+    // refused whole through onFrameDropped exactly like the command family and
+    // the queue broadcast. Pre-fix the guard was conditional: the store fold
+    // was skipped but onHostTransfer still fired, announcing a host change for
+    // a room this client is not in. Both carriers emit this frame in-room only
+    // (verified: :8097 handler + hub relay), so no honest producer is refused.
+    if (this.group === null) {
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
     const payload = msg as Partial<HostTransferPayload>;
     if (typeof payload.current_host_id !== 'string' || typeof payload.new_host_id !== 'string') {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    if (this.group !== null) {
-      this.group = SyncPlayClient.foldHostId(this.group, payload.new_host_id);
-    }
+    this.group = SyncPlayClient.foldHostId(this.group, payload.new_host_id);
     this.options.onHostTransfer?.(payload.current_host_id, payload.new_host_id);
   }
 

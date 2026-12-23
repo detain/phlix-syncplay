@@ -2381,6 +2381,46 @@ describe('SyncPlayClient — handleHostTransfer branches', () => {
 
     expect(h.client.getGroup()?.host_id).toBe('host2');
   });
+
+  it('LW-044: a well-formed host_transfer received while ungrouped is refused whole — no callback, no fold (phlix-syncplay-043)', () => {
+    const transfers: Array<{ from: string; to: string }> = [];
+    const drops: Array<{ reason: string; frame: unknown }> = [];
+    const client = new SyncPlayClient({
+      send: () => {},
+      now: () => 1000,
+      memberId: 'me',
+      onHostTransfer: (from, to) => transfers.push({ from, to }),
+      onFrameDropped: (reason, frame) => drops.push({ reason, frame }),
+    });
+
+    // The frame is well-formed — both ids are strings — so only the missing
+    // room can refuse it. Pre-fix the guard was conditional: the fold was
+    // skipped but onHostTransfer still fired, announcing a host change for a
+    // room this client is not in (post-leave in-flight delivery).
+    client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.HOST_TRANSFER,
+      protocol_version: 1,
+      current_host_id: 'host1',
+      new_host_id: 'host2',
+    });
+
+    expect(transfers).toHaveLength(0);
+    expect(drops.map((d) => d.reason)).toEqual(['malformed']);
+    expect(client.getGroup()).toBeNull();
+
+    // Per-frame refusal, not a poisoned client: after joining, the same frame
+    // delivers and folds.
+    client.handleIncoming(groupStateMessage('host1', 'me'));
+    client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.HOST_TRANSFER,
+      protocol_version: 1,
+      current_host_id: 'host1',
+      new_host_id: 'host2',
+    });
+    expect(transfers).toEqual([{ from: 'host1', to: 'host2' }]);
+    expect(client.getGroup()?.host_id).toBe('host2');
+    expect(drops).toHaveLength(1);
+  });
 });
 
 describe('SyncPlayClient — handleSeek refuses a malformed to_position (W-min123 M-SYNCPLAY-12)', () => {
