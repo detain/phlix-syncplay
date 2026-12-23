@@ -176,6 +176,23 @@ export function decodeMessage(raw: unknown): RawMessage | UnknownFrame | null {
  * vocabulary — the same law {@link decodeMessage}'s branch has always
  * applied internally. Receivers should call THIS instead of casting a
  * `RawMessage | UnknownFrame` union to RawMessage.
+ *
+ * NARROWED GUARANTEE, stated (syncplay-026 / S-sp-024, doc option):
+ * "canonical" here means VOCABULARY ONLY. The predicate checks `type` and
+ * NOTHING else — it does NOT validate the numeric envelope fields
+ * `protocol_version` or `timestamp`, and it must not start to. The
+ * `protocol_version` VALUE law lives at the one receiver boundary,
+ * `SyncPlayClient.handleIncoming` (LW-049 / phlix-syncplay-034), where an
+ * ABSENT stamp stays tolerated for the legacy Tizen wrapper and pre-034
+ * senders (SPY-S15); growing numeric arms here would silently re-classify
+ * stamp-less and garbage-stamped frames as non-canonical and break that
+ * documented tolerance — such tightening is a wire-law revision, not a
+ * predicate edit. Callers outside the client that need envelope numerics
+ * validated must run their own guards, exactly as `handleIncoming` does
+ * after this predicate (belt). The name is deliberately UNCHANGED for API
+ * stability: the predicate is public surface via `index.ts` (`export *`),
+ * consumers pin this package by tag, and the estate grep proves no caller
+ * outside `framing.ts`/`client.ts`/tests — so no consumer re-pin is forced.
  */
 export function isCanonicalFrame(
   frame: { type: unknown } | Record<string, unknown>,

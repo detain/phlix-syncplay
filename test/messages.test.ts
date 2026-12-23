@@ -412,6 +412,35 @@ describe('S-syncplay-07 — honest WireEnvelope typing (phlix-syncplay-007)', ()
     }
   });
 
+  it('S-sp-024 GUARANTEE PIN: isCanonicalFrame is vocabulary-only — numeric envelope fields are NOT checked in-predicate', () => {
+    // syncplay-026 resolved via the DOC option (framing.ts NARROWED
+    // GUARANTEE block): the predicate's `canonical` name validates the
+    // type vocabulary ONLY. This pin makes that promise executable — it
+    // reddens if the predicate ever grows numeric arms, forcing the change
+    // through a deliberate wire-law revision instead of a silent edit.
+    // The numerics stay re-guarded downstream at the receiver boundary
+    // (LW-049 / phlix-syncplay-034; see client.test.ts's value-law drops).
+    // An ABSENT stamp must stay canonical: the legacy Tizen wrapper and
+    // pre-034 senders omit `protocol_version` by design (SPY-S15).
+    expect(isCanonicalFrame({ type: SYNCPLAY_MESSAGE_TYPES.GROUP_LEAVE })).toBe(true);
+    expect(
+      isCanonicalFrame({
+        type: SYNCPLAY_MESSAGE_TYPES.GROUP_LEAVE,
+        protocol_version: 'one',
+        timestamp: 'soon',
+      }),
+    ).toBe(true);
+    // And a NON-canonical vocabulary type stays refused no matter how
+    // well-formed its numerics are — the check is the type, not them.
+    expect(
+      isCanonicalFrame({
+        type: 'pending_command',
+        protocol_version: PROTOCOL_VERSION,
+        timestamp: 1700000000123,
+      }),
+    ).toBe(false);
+  });
+
   it('encodeMessage still stamps PROTOCOL_VERSION on every outbound frame', () => {
     const outbound = encodeMessage(SYNCPLAY_MESSAGE_TYPES.GROUP_LEAVE, {}, () => 1234);
     expect(outbound.protocol_version).toBe(PROTOCOL_VERSION);
