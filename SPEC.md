@@ -1597,7 +1597,11 @@ ack carries:
   away; era `phlix-hub` @ `65a0bc9d`),
   echoed as `your_id` at `:2251-2256`. NOT knowable before the first
   `group_state`; the client surfaces `your_id` through `onState` and
-  reconciles nothing (ctor id immutable by design) — the consumer adopts it.
+  reconciles nothing on its own initiative — the ctor id is adoptable, not
+  immutable: `SyncPlayClient.adoptServerIdentity()` (S-syncplay-03) installs
+  the server-stamped id when the consumer calls it, and
+  `SyncPlayClientOptions.onIdentityMismatch` names every contradicting stamp
+  — the consumer adopts it.
 
 A fabricated/mismatched ctor id yields exactly two observable defects:
 `isHost()` permanently false for a true host (mobile's dead-host bug class —

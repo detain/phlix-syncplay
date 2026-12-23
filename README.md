@@ -143,22 +143,26 @@ const client = new SyncPlayClient({
     // `yourId` is the identity the server stamped for THIS connection
     // (phlix-server `SyncPlayManager.php:1853`/`:1909` @ `a63dc0db`). Reconcile
     // — if it ever differs from the id you passed, you have a ghost identity:
-    // fix the source, or gate host UX on `group.host_id === yourId`.
+    // `client.adoptServerIdentity(yourId)` installs the server's answer (see
+    // `onIdentityMismatch` below and the identity contract), or gate host UX
+    // on `group.host_id === yourId`.
     /* render group (`group.members` normalized to an array; `group.queue` delivered per producer — SPEC §4); you are yourId */
   },
+  onIdentityMismatch: (serverYourId, clientMemberId) => { /* fires per accepted group_state whose stamped `your_id` contradicts this client's CURRENT id — AFTER that frame's onState; the ghost-identity alarm, and the intended call site for `adoptServerIdentity` (SPEC §9.2) */ },
   onSync: ({ offset, latency, isStable }) => { /* time-sync status */ },
   onSyncDegraded: (consecutiveRejections) => { /* fires per matched-but-rejected ping round (rtt outside SPEC §5's window, or a pong with no usable server_time); resets on any acceptance and on onDisconnect (not on destroy) — consumer owns the threshold */ },
   onPlaybackCommand: ({ type, position, serverTime }) => { /* apply locally */ },
   onMemberJoined: ({ id, name }) => {},
   onMemberLeft: ({ id, name }) => {}, // roster diff inside a same-group group_state (SPEC §6 leave law)
   onHostChanged: (hostId) => {},
-  onError: (code, message) => {}, // the wire `error_code` + an advisory message — branch on the CODE, never the English text (SPEC §4.6; "Error codes are the contract" below)
+  onError: (code, message, details?) => {}, // the wire `error_code` + an advisory message + the frame's optional structured `details` object ("by how much / what limit" context — `undefined` when the frame carried none or the value was not a plain object) — branch on the CODE, never the English text (SPEC §4.6; "Error codes are the contract" below)
   onInfo: (message) => { /* syncplay_info text frames (member-join INFOs also drive onMemberJoined) */ },
   onMemberTyping: (memberId, isTyping) => {},
   onChat: (memberId, memberName, message, timestampMs) => { /* every accepted message, INCLUDING your own echo (fan-out includes the sender) — render chat from here only */ },
   onQueueChanged: (queue) => { /* wholesale queue replacement; also folded into getGroup().queue; [] = cleared */ },
   onHostTransfer: (currentHostId, newHostId) => {}, /* defensive-only arm: zero live inbound producers — SPEC §3 types the frame client → server and BOTH carriers announce a voluntary transfer via a broadcast group_state (the new host rides group.host_id into onState); build transfer UX on onState — host_elect/onHostChanged fire only on host DEPARTURE */
   onPlaybackSync: (memberId, position, isPlaying, serverTime, nudge) => { /* `nudge` = server-directed S446 soft correction ({drift_ms, direction, suggested_rate, tolerance_ms, cooldown_ms}); undefined unless the `:8097` server unicasted it to THIS member — apply suggested_rate, never seek (SPEC §4) */ },
+  onNudge: (memberId, nudge) => { /* the dedicated, un-missable S446 hook (phlix-syncplay-017): fires AFTER onPlaybackSync for the same frame, ONLY when it carried a nudge — the same normalized object by reference; bind the rate-correction policy here, not on the 5th arg above (SPEC §4.2) */ },
   onTimeSync: (state) => { /* { memberId, groupId, serverTimeSec, offsetMs, latencyMs, driftRate, isStable } */ },
   onGroupList: (groups) => { /* [{ id, name, member_count, has_password, current_media, is_playing }] — live producer row, SPEC §4 */ },
   onUnknownFrame: (frame) => { /* non-SyncPlay types, e.g. the hub relay's `pending_command` — plus the four canonical types with no inbound arm (`group_create`/`group_join`/`group_leave` echoes, stray `time_ping`), surfaced as unknown-to-this-client; see the option docblock */ },
@@ -177,6 +181,7 @@ ws.onopen = () => {
 client.sendPlay(positionMs);
 client.sendPause(positionMs);
 client.sendSeek(fromMs, toMs);
+client.seekTo(toMs); // one-arg seek: origin is the cached group's `playback_position` (no fabricated `from_position: 0`); shares sendSeek's coalescing window; `false` with no cached group
 client.sendQueue([{ media_id: 'm1', media_info: { title: 'Pilot' } }]); // replaces the queue; throws TypeError on malformed input
 client.transferHost('member-b');       // hand the host role over (host only); throws TypeError on malformed input
 client.listGroups();                   // any time; reply lands on onGroupList
@@ -213,8 +218,14 @@ deliberately NOT a union member.
 The rest of the surface: `leaveGroup()` — returns whether the LEAVE frame
 actually dispatched (`false` with no cached group), and always cancels a
 pending coalesced seek; `isHost()` / `getGroup()` / `getMemberId()` (the
-constructor identity — on `:8804` adopt `yourId` per the identity contract
-below); `getTimeSync()` (the live `TimeSync` instance); `getSynchronizedTime()`
+CURRENT identity — the ctor id unless `adoptServerIdentity()` replaced it; on
+`:8804` adopt `yourId` per the identity contract below);
+`adoptServerIdentity(serverYourId)` — installs the server-stamped id for every
+live identity decision (`isHost()`, the echo suppressions, nudge addressing),
+returns `true` only when a replacement actually happened, throws `TypeError`
+on a non-string/empty id, is inert (`false`) once destroyed, and is NEVER
+called by the class itself; `getTimeSync()` (the live `TimeSync` instance);
+`getSynchronizedTime()`
 (server-corrected clock in ms — the value the sync-ready outbound frames
 stamp as `server_time`; with zero accepted TIME_PONG samples it is the raw local
 clock and `isSyncReady()` is false, so the playback senders omit `server_time`
@@ -243,7 +254,9 @@ id MUST be the same identity. What that identity is, per carrier:
 On `:8097` you know the id **before** dialing — your login/auth store holds
 it; pass it to the constructor and assert `yourId === memberId` in `onState`.
 On `:8804` the uuid is unknowable before the first `group_state`: adopt it
-from `onState`'s `yourId` (rebuild the client with it, or gate host UX on
+from `onState`'s `yourId` through `client.adoptServerIdentity(yourId)` — the
+S-syncplay-03 seam, the first-class path for what consumers previously
+hand-rolled as a rebuild-the-client workaround (or gate host UX on
 `group.host_id === yourId`) — until adopted, `isHost()` and echo suppression
 are inert on that carrier. This is the mobile wrapper's law: `your_id` is
 "authoritative for host comparisons", the pre-join id is "only a placeholder
@@ -252,10 +265,16 @@ claim" (phlix-mobile-client `src/syncplay/SyncPlayService.ts`, audit H4).
 **Mismatch is not hypothetical.** mobile shipped a fabricated
 `memberId: 'mobile_*'` and every true host's controls went permanently inert
 (the dead-host bug) while each host command echoed back as a foreign one and
-double-applied. The library surfaces `your_id` and deliberately reconciles
-nothing (the ctor id is immutable by design) — the ghost-identity class is
-the consumer's assertion to make, and the reason this example sources
-`memberId` from the auth layer instead of inventing one.
+double-applied. The ctor id is **not** immutable — but the library never
+adopts on its own initiative (silently rewriting on first sight would mask
+the ghost-identity class instead of naming it): `onIdentityMismatch` NAMES
+every contradicting stamp, and `adoptServerIdentity` is the consumer's
+enforcement hand (SPEC §9.2's consumer-adopts-it path). The ghost-identity
+class stays the consumer's assertion to make, and the reason this example
+sources `memberId` from the auth layer instead of inventing one. An adoption
+survives `onDisconnect()` — identity is not transport history — while a hub
+re-dial stamps a NEW per-connection uuid, surfacing as a fresh
+`onIdentityMismatch`; re-adopting is the consumer's decision again.
 
 ### Command repeat policy
 
@@ -383,8 +402,15 @@ The recipe is **consumer-side** code: its `Math.random()` sits outside the
 module-scope purity claim above (which binds this library's `src/`, never your
 transport), and SPEC §10.3 defers to this snippet as the estate recipe. The
 load-bearing lines are the ordering ones — `client.onDisconnect()` before every
-reschedule and `attempt = 0` only on a clean open (SPEC §10.1/§10.2). The other
-load-bearing duty is **single-fire**: transports commonly raise `error` and
+reschedule and `attempt = 0` only on a clean open (SPEC §10.1/§10.2). The
+**ping loop resumes in `ws.onopen`, after `joinGroup()`** — SPEC §10.2's final
+step: `onDisconnect()` dropped the outstanding round (§10.1 item 3), so the §5
+window must be rebuilt over the new path, and stopping the loop in the drop
+handler keeps dead-socket ticks off a client that cannot answer them.
+`startPinger()` ships that loop — hand it your own `{ schedule, cancel }` pair
+(the seam owns no timer, so §10's promise holds) and its FIRST round runs
+synchronously inside the call, so the resume rebuilds the window with no timer
+wait. The other load-bearing duty is **single-fire**: transports commonly raise `error` and
 *then* `close` for one failure, and the two handlers must count that drop
 **once** (the per-socket guard below), while every reschedule and every clean
 open **cancels the pending timer** — otherwise one blip arms two dials and the
@@ -397,6 +423,7 @@ const BASE_MS = 1000;   // first retry delay
 const MAX_MS = 30_000;  // cap
 let attempt = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
+let pinger: PingerHandle | null = null;       // startPinger's stop handle while the loop runs
 
 function scheduleReconnect() {
   if (timer !== null) clearTimeout(timer);    // one pending dial at a time
@@ -415,11 +442,18 @@ function connect() {
     if (timer !== null) clearTimeout(timer);  // this dial won — retire its fallback
     attempt = 0;                              // reset backoff on success
     client.joinGroup(savedGroupId, savedPasswordHash);
-    // resume your periodic pingTime() scheduler here
+    // THE PING LOOP RESUMES HERE — in onopen, after joinGroup (SPEC §10.2):
+    pinger = startPinger({
+      ping: () => client.pingTime(),
+      now: () => Date.now(),
+      schedule: (cb, ms) => setTimeout(cb, ms), // YOUR scheduler — the seam owns no timer
+      cancel: (t) => clearTimeout(t),
+    }); // first round ran synchronously — window rebuilding already
   };
   const onDrop = () => {
     if (dropped) return;                      // error→close is ONE drop
     dropped = true;
+    if (pinger !== null) { pinger.stop(); pinger = null; } // no ticks against a dead socket
     client.onDisconnect();                    // reset client state FIRST
     scheduleReconnect();
   };
@@ -440,6 +474,9 @@ import {
   decodeMessage,          // (raw) -> flat RawMessage | UnknownFrame | null (unwraps Tizen envelope)
   isValidMessageType,     // (type) -> true for exactly the 19 canonical strings
   TimeSync,               // NTP offset/latency/stability/drift
+  startPinger,            // ({schedule, cancel, ping, now, intervalMs?}) -> PingerHandle — the §10.1-lawed ping loop on YOUR timers (finding phlix-syncplay-004)
+  PING_INTERVAL_MS,       // 30000 — the recommended startPinger cadence, ms
+  timePingAllowed,        // (outstanding, nowMs) -> boolean — the §10.1 single-flight ping law as ONE pure predicate, shared by pingTime() and startPinger()
 } from '@phlix/syncplay';
 ```
 
