@@ -681,8 +681,80 @@ export interface GroupListResponsePayload {
  * `string` wire typing below and in `SyncPlayClientOptions.onError`
  * (parse-don't-validate on an external wire; the client's `'UNKNOWN'`
  * fallback sentinel is intentionally NOT a union member).
+ *
+ * The runtime companion {@link isSyncPlayErrorCode} below DOES emit JS — it
+ * reads a LOCAL mirror of the catalogue, never an import of contracts, so
+ * the bundle's contracts-free posture holds (syncplay-030).
  */
+import type { SyncPlayErrorCode } from '@phlix/contracts';
+
 export type { SyncPlayErrorCode } from '@phlix/contracts';
+
+/**
+ * Ordered catalogue of every advertised SyncPlay error name — the runtime
+ * mirror of the {@link SyncPlayErrorCode} union re-exported above (legacy
+ * SCREAMING 12 in `Messages::error` order, then the dotted twins 8; same
+ * order as the era pin in `test/errorCodeUnion.test.ts`).
+ *
+ * Single-source law (syncplay-030): this list is what
+ * {@link isSyncPlayErrorCode} reads, and it cannot drift from the union in
+ * either direction —
+ *  - an INVENTED name is a typecheck error: the explicit
+ *    `readonly SyncPlayErrorCode[]` annotation rejects any literal that is
+ *    not a union member (the union being contracts', re-exported above);
+ *  - a MISSING name reddens `test/errorCodeUnion.test.ts` L4, which pins
+ *    this list element-for-element against the contracts runtime catalogue
+ *    `SYNCPLAY_ERROR_CODES` — the very list the union is declared from.
+ *
+ * Deliberately NOT a re-export of `SYNCPLAY_ERROR_CODES` itself: the runtime
+ * bundle never imports `@phlix/contracts` (the peer is type-only by the
+ * phlix-syncplay-035 posture, pinned in package.json `//peerDependencies`
+ * and `test/packageManifest.test.ts`), so the names are mirrored and pinned
+ * here exactly as the era pin mirrors them in the test. Frozen
+ * (`Object.freeze`) as well as typed `readonly`, per the ALL_MESSAGE_TYPES
+ * posture above.
+ */
+export const ALL_SYNCPLAY_ERROR_CODES: readonly SyncPlayErrorCode[] = Object.freeze([
+  'UNKNOWN_MESSAGE',
+  'HANDLER_ERROR',
+  'NOT_AUTHENTICATED',
+  'NOT_IN_GROUP',
+  'NOT_HOST',
+  'INVALID_NEW_HOST',
+  'MEMBER_NOT_FOUND',
+  'SAME_HOST',
+  'CREATE_FAILED',
+  'JOIN_FAILED',
+  'LEAVE_FAILED',
+  'PROTOCOL_VERSION_MISMATCH',
+  'syncplay.create_failed',
+  'syncplay.join_failed',
+  'syncplay.leave_failed',
+  'syncplay.group_limit_reached',
+  'syncplay.group_not_found',
+  'syncplay.invalid_password',
+  'syncplay.group_full',
+  'syncplay.queue_limit_exceeded',
+]);
+
+/**
+ * True if `code` is one of the 20 advertised SyncPlay error names; narrows a
+ * free wire `string` to {@link SyncPlayErrorCode} at runtime (syncplay-030 —
+ * the union alone cannot narrow, and consumers on mobile/ui hand-roll this
+ * check today). Built from {@link ALL_SYNCPLAY_ERROR_CODES}, the pinned
+ * mirror of the catalogue the union declares, so it agrees with the type by
+ * construction.
+ *
+ * `'UNKNOWN'` reads `false`: the fallback sentinel `SyncPlayClient.handleError`
+ * folds missing/malformed codes to is intentionally OUTSIDE the union (the
+ * LW-081 fold law — unchanged by this export), and any non-wire string
+ * reads `false` the same way. `error_code` itself keeps its free-`string`
+ * wire typing (parse-don't-validate); this guard is opt-in narrowing, not a
+ * wire change.
+ */
+export function isSyncPlayErrorCode(code: string): code is SyncPlayErrorCode {
+  return (ALL_SYNCPLAY_ERROR_CODES as readonly string[]).includes(code);
+}
 
 /** ERROR message (Messages::error). */
 export interface ErrorPayload {

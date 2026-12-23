@@ -43,31 +43,56 @@ var e = {
 function r(e) {
 	return n.includes(e);
 }
+var i = Object.freeze([
+	"UNKNOWN_MESSAGE",
+	"HANDLER_ERROR",
+	"NOT_AUTHENTICATED",
+	"NOT_IN_GROUP",
+	"NOT_HOST",
+	"INVALID_NEW_HOST",
+	"MEMBER_NOT_FOUND",
+	"SAME_HOST",
+	"CREATE_FAILED",
+	"JOIN_FAILED",
+	"LEAVE_FAILED",
+	"PROTOCOL_VERSION_MISMATCH",
+	"syncplay.create_failed",
+	"syncplay.join_failed",
+	"syncplay.leave_failed",
+	"syncplay.group_limit_reached",
+	"syncplay.group_not_found",
+	"syncplay.invalid_password",
+	"syncplay.group_full",
+	"syncplay.queue_limit_exceeded"
+]);
+function a(e) {
+	return i.includes(e);
+}
 // \0@oxc-project+runtime@0.163.0/helpers/esm/typeof.js
-function i(e) {
+function o(e) {
 	"@babel/helpers - typeof";
-	return i = typeof Symbol == "function" && typeof Symbol.iterator == "symbol" ? function(e) {
+	return o = typeof Symbol == "function" && typeof Symbol.iterator == "symbol" ? function(e) {
 		return typeof e;
 	} : function(e) {
 		return e && typeof Symbol == "function" && e.constructor === Symbol && e !== Symbol.prototype ? "symbol" : typeof e;
-	}, i(e);
+	}, o(e);
 }
 // \0@oxc-project+runtime@0.163.0/helpers/esm/toPrimitive.js
-function a(e, t) {
-	if (i(e) != "object" || !e) return e;
+function s(e, t) {
+	if (o(e) != "object" || !e) return e;
 	var n;
 	if (typeof Symbol < "u" && (n = e[Symbol.toPrimitive]) !== void 0) {
 		var r = n.call(e, t || "default");
-		if (i(r) != "object") return r;
+		if (o(r) != "object") return r;
 		throw TypeError("@@toPrimitive must return a primitive value.");
 	}
 	return (t === "string" ? String : Number)(e);
 }
 // \0@oxc-project+runtime@0.163.0/helpers/esm/defineProperty.js
-function o(e, t, n) {
+function c(e, t, n) {
 	return (t = function(e) {
-		var t = a(e, "string");
-		return i(t) == "symbol" ? t : t + "";
+		var t = s(e, "string");
+		return o(t) == "symbol" ? t : t + "";
 	}(t)) in e ? Object.defineProperty(e, t, {
 		value: n,
 		enumerable: !0,
@@ -76,7 +101,7 @@ function o(e, t, n) {
 	}) : e[t] = n, e;
 }
 // \0@oxc-project+runtime@0.163.0/helpers/esm/objectSpread2.js
-function s(e, t) {
+function l(e, t) {
 	var n = Object.keys(e);
 	if (Object.getOwnPropertySymbols) {
 		var r = Object.getOwnPropertySymbols(e);
@@ -86,26 +111,26 @@ function s(e, t) {
 	}
 	return n;
 }
-function c(e) {
+function u(e) {
 	for (var t = 1; t < arguments.length; t++) {
 		var n = arguments[t] == null ? {} : arguments[t];
-		t % 2 ? s(Object(n), !0).forEach(function(t) {
-			o(e, t, n[t]);
-		}) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e, Object.getOwnPropertyDescriptors(n)) : s(Object(n)).forEach(function(t) {
+		t % 2 ? l(Object(n), !0).forEach(function(t) {
+			c(e, t, n[t]);
+		}) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e, Object.getOwnPropertyDescriptors(n)) : l(Object(n)).forEach(function(t) {
 			Object.defineProperty(e, t, Object.getOwnPropertyDescriptor(n, t));
 		});
 	}
 	return e;
 }
 // src/framing.ts
-function l(e, t, n) {
-	return c(c({}, t), {}, {
+function d(e, t, n) {
+	return u(u({}, t), {}, {
 		type: e,
 		protocol_version: 1,
 		timestamp: n()
 	});
 }
-function u(e) {
+function f(e) {
 	let t = e;
 	if (typeof e == "string") try {
 		t = JSON.parse(e);
@@ -123,20 +148,20 @@ function u(e) {
 			writable: !0,
 			configurable: !0
 		});
-		return c(c({}, r), e);
+		return u(u({}, r), e);
 	})() : n;
-	return d(i), i;
+	return p(i), i;
 }
-function d(e) {
+function p(e) {
 	return typeof e.type == "string" && r(e.type);
 }
-function f(e) {
+function m(e) {
 	return JSON.stringify(e);
 }
 // src/time-sync.ts
-var p = 5, m = 1e3, h = 50, g = .1, _ = .99, v = 1.01, y = class {
+var h = 5, g = 1e3, _ = 50, v = .1, y = .99, b = 1.01, x = class {
 	constructor(e) {
-		o(this, "samples", []), o(this, "driftRate", 1), o(this, "now", void 0), o(this, "samplesVersion", 0), o(this, "cacheVersion", -1), o(this, "cachedOffset", 0), o(this, "cachedLatency", 0), o(this, "cachedIsStable", !1), this.now = e;
+		c(this, "samples", []), c(this, "driftRate", 1), c(this, "now", void 0), c(this, "samplesVersion", 0), c(this, "cacheVersion", -1), c(this, "cachedOffset", 0), c(this, "cachedLatency", 0), c(this, "cachedIsStable", !1), this.now = e;
 	}
 	addSample(e, t, n, r) {
 		if (!Number.isFinite(e) || !Number.isFinite(t) || !Number.isFinite(n) || !Number.isFinite(r)) return !1;
@@ -192,7 +217,7 @@ var p = 5, m = 1e3, h = 50, g = .1, _ = .99, v = 1.01, y = class {
 		let t = e[0], n = e[e.length - 1], r = n.timestamp - t.timestamp;
 		if (r <= 0) return;
 		let i = (n.offset - t.offset) / r;
-		this.driftRate = 1 + g * i / 1e3, this.driftRate = Math.min(v, Math.max(_, this.driftRate));
+		this.driftRate = 1 + v * i / 1e3, this.driftRate = Math.min(b, Math.max(y, this.driftRate));
 	}
 	getDriftRate() {
 		return this.driftRate;
@@ -223,22 +248,22 @@ var p = 5, m = 1e3, h = 50, g = .1, _ = .99, v = 1.01, y = class {
 			sampleCount: this.samples.length
 		};
 	}
-}, b = 3e4;
-function x(e, t) {
+}, S = 3e4;
+function C(e, t) {
 	if (e === null) return !0;
 	let n = t - e;
 	return !(n >= 0 && n <= 1e3);
 }
-function S(e) {
+function w(e) {
 	var t;
 	let { schedule: n, cancel: r, ping: i, now: a } = e;
 	if (typeof n != "function" || typeof r != "function" || typeof i != "function" || typeof a != "function") throw TypeError("startPinger requires schedule, cancel, ping and now functions");
-	let o = (t = e.intervalMs) == null ? b : t;
+	let o = (t = e.intervalMs) == null ? S : t;
 	if (!Number.isInteger(o) || o < 1) throw RangeError(`startPinger intervalMs must be an integer >= 1, got ${String(o)}`);
 	let s = !1, c = null, l = null, u = () => {
 		if (s) return;
 		let e = Math.trunc(a());
-		x(l, e) && (l = e, i()), s || (c = n(u, o));
+		C(l, e) && (l = e, i()), s || (c = n(u, o));
 	};
 	return u(), { stop() {
 		if (s) return;
@@ -248,13 +273,13 @@ function S(e) {
 	} };
 }
 // src/client.ts
-var C = 250, w = 2e3, T = class t {
+var T = 250, E = 2e3, D = class t {
 	constructor(e) {
 		var n;
-		o(this, "send", void 0), o(this, "now", void 0), o(this, "memberId", void 0), o(this, "memberName", void 0), o(this, "options", void 0), o(this, "timeSync", void 0), o(this, "seekThrottleMs", void 0), o(this, "seekWindowOpen", !1), o(this, "pendingSeek", null), o(this, "seekFlushTimer", null), o(this, "group", null), o(this, "stateFoldStamp", null), o(this, "intendsMembership", !0), o(this, "destroyed", !1), o(this, "lastPingSendTime", null), o(this, "connectionEpoch", 0), o(this, "pingEpoch", 0), o(this, "consecutiveSyncRejections", 0), this.options = e, this.send = e.send, this.now = e.now, this.memberId = e.memberId, this.memberName = (n = e.memberName) == null ? "Host" : n, this.timeSync = new y(e.now), this.seekThrottleMs = t.parseSeekThrottleMs(e.seekThrottleMs);
+		c(this, "send", void 0), c(this, "now", void 0), c(this, "memberId", void 0), c(this, "memberName", void 0), c(this, "options", void 0), c(this, "timeSync", void 0), c(this, "seekThrottleMs", void 0), c(this, "seekWindowOpen", !1), c(this, "pendingSeek", null), c(this, "seekFlushTimer", null), c(this, "group", null), c(this, "stateFoldStamp", null), c(this, "intendsMembership", !0), c(this, "destroyed", !1), c(this, "lastPingSendTime", null), c(this, "connectionEpoch", 0), c(this, "pingEpoch", 0), c(this, "consecutiveSyncRejections", 0), this.options = e, this.send = e.send, this.now = e.now, this.memberId = e.memberId, this.memberName = (n = e.memberName) == null ? "Host" : n, this.timeSync = new x(e.now), this.seekThrottleMs = t.parseSeekThrottleMs(e.seekThrottleMs);
 	}
 	static parseSeekThrottleMs(e) {
-		if (e === void 0) return C;
+		if (e === void 0) return T;
 		if (typeof e != "number" || !Number.isFinite(e) || e < 0 || e > 0x7fffffff) throw TypeError(`SyncPlayClient: seekThrottleMs must be a finite number in [0, 2147483647] (0 disables the seek coalescing throttle), got ${String(e)}`);
 		return e;
 	}
@@ -319,14 +344,14 @@ var C = 250, w = 2e3, T = class t {
 		}), !0;
 	}
 	sendPlay(n) {
-		return t.assertPosition("position", n), this.group !== null && (this.dispatch(e.PLAYBACK_PLAY, c({
+		return t.assertPosition("position", n), this.group !== null && (this.dispatch(e.PLAYBACK_PLAY, u({
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			position: n
 		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {})), !0);
 	}
 	sendPause(n) {
-		return t.assertPosition("position", n), this.group !== null && (this.dispatch(e.PLAYBACK_PAUSE, c({
+		return t.assertPosition("position", n), this.group !== null && (this.dispatch(e.PLAYBACK_PAUSE, u({
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			position: n
@@ -344,7 +369,7 @@ var C = 250, w = 2e3, T = class t {
 		return !Number.isFinite(n) || n < 0 ? !1 : this.sendSeek(n, e);
 	}
 	dispatchSeek(t, n) {
-		this.group !== null && this.dispatch(e.PLAYBACK_SEEK, c({
+		this.group !== null && this.dispatch(e.PLAYBACK_SEEK, u({
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			from_position: t,
@@ -372,7 +397,7 @@ var C = 250, w = 2e3, T = class t {
 		this.pendingSeek = null, this.seekFlushTimer !== null && (clearTimeout(this.seekFlushTimer), this.seekFlushTimer = null), this.seekWindowOpen = !1;
 	}
 	reportPosition(n, r) {
-		return t.assertPosition("position", n), this.group !== null && (this.dispatch(e.PLAYBACK_SYNC, c({
+		return t.assertPosition("position", n), this.group !== null && (this.dispatch(e.PLAYBACK_SYNC, u({
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			position: n,
@@ -420,7 +445,7 @@ var C = 250, w = 2e3, T = class t {
 	pingTime() {
 		if (this.destroyed) return;
 		let t = Math.trunc(this.now());
-		x(this.lastPingSendTime, t) && (this.lastPingSendTime = t, this.pingEpoch = this.connectionEpoch, this.dispatch(e.TIME_PING, { client_time: t }));
+		C(this.lastPingSendTime, t) && (this.lastPingSendTime = t, this.pingEpoch = this.connectionEpoch, this.dispatch(e.TIME_PING, { client_time: t }));
 	}
 	onDisconnect() {
 		var e, t;
@@ -431,13 +456,13 @@ var C = 250, w = 2e3, T = class t {
 	}
 	handleIncoming(t) {
 		if (this.destroyed) return;
-		let n = u(t);
+		let n = f(t);
 		if (n === null) {
 			var r, i;
 			(r = (i = this.options).onFrameDropped) == null || r.call(i, "undecodable", t);
 			return;
 		}
-		if (!d(n)) {
+		if (!p(n)) {
 			var a, o;
 			(a = (o = this.options).onUnknownFrame) == null || a.call(o, n);
 			return;
@@ -498,8 +523,8 @@ var C = 250, w = 2e3, T = class t {
 				this.handlePlaybackQueueBroadcast(s);
 				break;
 			default:
-				var f, p;
-				(f = (p = this.options).onUnknownFrame) == null || f.call(p, s);
+				var u, d;
+				(u = (d = this.options).onUnknownFrame) == null || u.call(d, s);
 		}
 	}
 	handleTimePong(e) {
@@ -526,7 +551,7 @@ var C = 250, w = 2e3, T = class t {
 		}
 	}
 	static normalizeMembers(e, t) {
-		return (Array.isArray(e) ? e.filter((e) => typeof e == "object" && !!e) : e && typeof e == "object" ? Object.entries(e).filter(([, e]) => typeof e == "object" && !!e).map(([e, t]) => c(c({}, t), {}, { id: e })) : []).map((e) => ({
+		return (Array.isArray(e) ? e.filter((e) => typeof e == "object" && !!e) : e && typeof e == "object" ? Object.entries(e).filter(([, e]) => typeof e == "object" && !!e).map(([e, t]) => u(u({}, t), {}, { id: e })) : []).map((e) => ({
 			id: typeof e.id == "string" ? e.id : "",
 			name: typeof e.name == "string" ? e.name : "",
 			is_host: e.id === t,
@@ -542,9 +567,9 @@ var C = 250, w = 2e3, T = class t {
 		return Object.freeze(e);
 	}
 	static foldHostId(e, n) {
-		return t.freezeGroup(c(c({}, e), {}, {
+		return t.freezeGroup(u(u({}, e), {}, {
 			host_id: n,
-			members: e.members.map((e) => c(c({}, e), {}, { is_host: e.id === n }))
+			members: e.members.map((e) => u(u({}, e), {}, { is_host: e.id === n }))
 		}));
 	}
 	static serverTimeToMs(e) {
@@ -641,7 +666,7 @@ var C = 250, w = 2e3, T = class t {
 			return;
 		}
 		let m = s.group_id, h = t.strOrNull(s.host_id), g = t.saneServerStamp(e.timestamp);
-		if (g !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === m && this.stateFoldStamp.stampMs - g > w) {
+		if (g !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === m && this.stateFoldStamp.stampMs - g > E) {
 			var _, v;
 			(_ = (v = this.options).onFrameDropped) == null || _.call(v, "malformed", e);
 			return;
@@ -675,10 +700,10 @@ var C = 250, w = 2e3, T = class t {
 			}
 		}
 		(n = (r = this.options).onState) == null || n.call(r, this.group, typeof o.your_id == "string" ? o.your_id : void 0);
-		let T = o.your_id;
-		if (typeof T == "string" && T !== this.memberId) {
-			var E, D;
-			(E = (D = this.options).onIdentityMismatch) == null || E.call(D, T, this.memberId);
+		let w = o.your_id;
+		if (typeof w == "string" && w !== this.memberId) {
+			var T, D;
+			(T = (D = this.options).onIdentityMismatch) == null || T.call(D, w, this.memberId);
 		}
 	}
 	handlePlayback(e, n) {
@@ -731,9 +756,9 @@ var C = 250, w = 2e3, T = class t {
 			if (r.length !== n.members.length) {
 				var o, s;
 				let i = n.members.find((t) => t.id === e);
-				if (n = c(c({}, n), {}, { members: r }), this.group = t.foldHostId(n, a), i !== void 0) {
-					var l, u;
-					(l = (u = this.options).onMemberLeft) == null || l.call(u, {
+				if (n = u(u({}, n), {}, { members: r }), this.group = t.foldHostId(n, a), i !== void 0) {
+					var c, l;
+					(c = (l = this.options).onMemberLeft) == null || c.call(l, {
 						id: i.id,
 						name: i.name
 					});
@@ -795,11 +820,11 @@ var C = 250, w = 2e3, T = class t {
 			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
 			return;
 		}
-		let s = e, l = t.normalizeQueue(s.queue);
-		if (l === void 0) {
-			var u, d;
-			(u = (d = this.options).onFrameDropped) == null || u.call(d, "malformed", e);
-		} else this.group = t.freezeGroup(c(c({}, i), {}, { queue: l })), (n = (r = this.options).onQueueChanged) == null || n.call(r, l);
+		let s = e, c = t.normalizeQueue(s.queue);
+		if (c === void 0) {
+			var l, d;
+			(l = (d = this.options).onFrameDropped) == null || l.call(d, "malformed", e);
+		} else this.group = t.freezeGroup(u(u({}, i), {}, { queue: c })), (n = (r = this.options).onQueueChanged) == null || n.call(r, c);
 	}
 	handleHostTransfer(e) {
 		var n, r;
@@ -868,9 +893,9 @@ var C = 250, w = 2e3, T = class t {
 		(n = (r = this.options).onGroupList) == null || n.call(r, s);
 	}
 	dispatch(e, t) {
-		this.send(l(e, t, this.now));
+		this.send(d(e, t, this.now));
 	}
 };
-export { n as ALL_MESSAGE_TYPES, g as DRIFT_CORRECTION_FACTOR, v as DRIFT_RATE_MAX, _ as DRIFT_RATE_MIN, m as MAX_ACCEPTABLE_RTT, p as OFFSET_SAMPLE_COUNT, b as PING_INTERVAL_MS, t as PROTOCOL_VERSION, h as STABILITY_VARIANCE_THRESHOLD, e as SYNCPLAY_MESSAGE_TYPES, T as SyncPlayClient, y as TimeSync, u as decodeMessage, l as encodeMessage, d as isCanonicalFrame, r as isValidMessageType, f as serializeMessage, S as startPinger, x as timePingAllowed };
+export { n as ALL_MESSAGE_TYPES, i as ALL_SYNCPLAY_ERROR_CODES, v as DRIFT_CORRECTION_FACTOR, b as DRIFT_RATE_MAX, y as DRIFT_RATE_MIN, g as MAX_ACCEPTABLE_RTT, h as OFFSET_SAMPLE_COUNT, S as PING_INTERVAL_MS, t as PROTOCOL_VERSION, _ as STABILITY_VARIANCE_THRESHOLD, e as SYNCPLAY_MESSAGE_TYPES, D as SyncPlayClient, x as TimeSync, f as decodeMessage, d as encodeMessage, p as isCanonicalFrame, a as isSyncPlayErrorCode, r as isValidMessageType, m as serializeMessage, w as startPinger, C as timePingAllowed };
 
 //# sourceMappingURL=phlix-syncplay.js.map

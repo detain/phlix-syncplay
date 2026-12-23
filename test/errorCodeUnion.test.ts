@@ -24,6 +24,25 @@
  *    `dist/index.d.ts` still star-exports `./messages` — a src change that
  *    never reached the built surface (or a dropped carrier line) is red.
  *
+ * syncplay-030 (S-sp-027) extends the seam with the runtime guard
+ * `isSyncPlayErrorCode` and its single-source list `ALL_SYNCPLAY_ERROR_CODES`
+ * (src/messages.ts, exported through `index.ts` via the star re-export):
+ *
+ *  - L4 (runtime + compile-time): the local list equals the contracts
+ *    runtime catalogue `SYNCPLAY_ERROR_CODES` element-for-element (the
+ *    cannot-drift pin: a missing name reddens here, an invented one
+ *    reddens typecheck through the list's explicit union annotation), the
+ *    guard is true for every pinned name, false for unknown names — and
+ *    false for the client's `'UNKNOWN'` fold sentinel (the LW-081 fold law
+ *    is unchanged by the guard's existence). Compile-time: the guard's
+ *    narrowing target equals the PACKAGED union (a guard rewired to a
+ *    different union is a typecheck error).
+ *  - L5 (text): the COMMITTED `dist/messages.js` ships the guard and the
+ *    list, `dist/messages.d.ts` declares the guard as a type predicate, and
+ *    no ES bundle references `@phlix/contracts` at runtime — the guard is
+ *    built from the LOCAL mirror, so the bundle's contracts-free posture
+ *    (phlix-syncplay-035) holds after this step.
+ *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
 import { readFileSync } from 'node:fs';
@@ -35,6 +54,7 @@ import {
   type SyncPlayErrorCode as Direct,
 } from '@phlix/contracts';
 import type { SyncPlayErrorCode as Packaged } from '@phlix/syncplay';
+import { ALL_SYNCPLAY_ERROR_CODES, isSyncPlayErrorCode } from '../src/messages';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 
@@ -42,6 +62,17 @@ type Equals<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 /** L1: both directions must resolve to `true` or this line does not compile. */
 const ROUND_TRIP: Equals<Direct, Packaged> = true;
+
+/**
+ * L4 (compile-time half): the guard's NARROWING TARGET is the packaged
+ * union itself — extracted from the predicate signature, so a guard
+ * rewired to any other union (or widened back to `string`) is a typecheck
+ * error, not a passing-but-vacuous run.
+ */
+type Narrows = typeof isSyncPlayErrorCode extends (code: any) => code is infer T
+  ? T
+  : never;
+const GUARD_NARROWS: Equals<Narrows, Packaged> = true;
 
 /**
  * The era pin, typed against the PACKAGED surface (not the direct import —
@@ -95,5 +126,47 @@ describe('LW-081 — SyncPlayErrorCode re-export seam', () => {
       /export type \{ SyncPlayErrorCode \} from ["']@phlix\/contracts["'];/,
     );
     expect(index).toContain("export * from './messages';");
+  });
+
+  it('L4: the runtime guard is built from the pinned catalogue and cannot drift', () => {
+    // Compile-time narrowing pin (used so noUnusedLocals cannot prune it).
+    expect(GUARD_NARROWS).toBe(true);
+    // Single-source pin: the local mirror equals the contracts runtime
+    // catalogue element-for-element — the list the union is declared from.
+    expect([...ALL_SYNCPLAY_ERROR_CODES].sort()).toEqual(
+      [...SYNCPLAY_ERROR_CODES].sort(),
+    );
+    expect(ALL_SYNCPLAY_ERROR_CODES.length).toBe(20);
+    // Frozen catalogue, per the ALL_MESSAGE_TYPES posture.
+    expect(Object.isFrozen(ALL_SYNCPLAY_ERROR_CODES)).toBe(true);
+    // The guard accepts every pinned name…
+    for (const code of WIRE_PINNED) {
+      expect(isSyncPlayErrorCode(code)).toBe(true);
+    }
+    // …and rejects unknown input, including the client's 'UNKNOWN' fold
+    // sentinel: the LW-081 law keeps it OUTSIDE the union, so the guard
+    // must not launder it back in.
+    expect(isSyncPlayErrorCode('UNKNOWN')).toBe(false);
+    expect(isSyncPlayErrorCode('syncplay.unknown')).toBe(false);
+    expect(isSyncPlayErrorCode('')).toBe(false);
+    expect(isSyncPlayErrorCode('NOT_AUTHENTICATED ')).toBe(false);
+  });
+
+  it('L5: the committed dist ships the guard, and the bundle stays contracts-free', () => {
+    const js = readFileSync(join(REPO_ROOT, 'dist', 'phlix-syncplay.js'), 'utf8');
+    const dts = readFileSync(join(REPO_ROOT, 'dist', 'messages.d.ts'), 'utf8');
+    // The guard is a real runtime function in the ES bundle — shipped under
+    // its public name in the export list (vite minifies the declaration, so
+    // the alias is the durable pin). An export that stayed type-only (never
+    // built) would fail here, not at typecheck.
+    expect(js).toMatch(/\bas isSyncPlayErrorCode\b/);
+    expect(js).toMatch(/\bas ALL_SYNCPLAY_ERROR_CODES\b/);
+    // The shipped .d.ts declares it AS a type predicate narrowing the union.
+    expect(dts).toMatch(
+      /export declare function isSyncPlayErrorCode\(code: string\): code is SyncPlayErrorCode;/,
+    );
+    // Runtime-bundle posture (phlix-syncplay-035): the guard reads the LOCAL
+    // mirror — the ES bundle must not import @phlix/contracts at runtime.
+    expect(js).not.toMatch(/@phlix\/contracts/);
   });
 });
