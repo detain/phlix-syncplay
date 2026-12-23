@@ -11,6 +11,10 @@ import {
   PROTOCOL_VERSION,
   isValidMessageType,
   type BaseMessage,
+  type PlaybackPlayPayload,
+  type PlaybackPausePayload,
+  type PlaybackSeekPayload,
+  type PlaybackSyncPayload,
   type PlaybackState,
   type RawMessage,
   type TimeSyncPayload,
@@ -312,6 +316,50 @@ describe('HostElectPayload — SPEC §4 field-roster pin (M-SYNCPLAY-08)', () =>
     expect(liveBroadcastFrame).not.toHaveProperty('group_id');
     expect(liveBroadcastFrame.elected_id).toBe('m2');
     expect(liveBroadcastFrame.elected_by).toBe('m1');
+  });
+});
+
+describe('S-sp-011 — server_time optional on the outbound playback payloads (phlix-syncplay-009)', () => {
+  // The runtime senders ALREADY omit `server_time` while isSyncReady() is
+  // false (SPEC §5 sync-readiness law; src/client.ts sendPlay/sendPause/
+  // sendSeek/dispatchSeek spread the key conditionally), and §4.2's echo law
+  // makes absence legal on both carriers — the server owns a missing stamp
+  // via its `?? time()` arm. But the interfaces still demanded the key, so
+  // any producer honestly following the §5 law needed a cast to satisfy the
+  // model. The typing now matches the wire: `server_time?: number`.
+  // TYPE-ONLY — the emitted bytes are unchanged (the seat's NOTE: .d.ts-only
+  // loosening, wire untouched).
+  const unstampedPlay: PlaybackPlayPayload = { group_id: 'g1', member_id: 'm1', position: 5000 };
+  const unstampedPause: PlaybackPausePayload = { group_id: 'g1', member_id: 'm1', position: 5000 };
+  const unstampedSeek: PlaybackSeekPayload = {
+    group_id: 'g1',
+    member_id: 'm1',
+    from_position: 1000,
+    to_position: 5000,
+  };
+  const unstampedSync: PlaybackSyncPayload = {
+    group_id: 'g1',
+    member_id: 'm1',
+    position: 5000,
+    is_playing: true,
+  };
+
+  it('COMPILE WITNESS: all four payload literals build with server_time omitted', () => {
+    // tsc must accept these. If the key is ever tightened back to required,
+    // each line is a TS2741 conviction `npm run typecheck` reports.
+    for (const p of [unstampedPlay, unstampedPause, unstampedSeek, unstampedSync]) {
+      expect(p).not.toHaveProperty('server_time');
+    }
+  });
+
+  it('still admits the stamped arm (sync-ready producers unchanged)', () => {
+    const stamped: PlaybackPlayPayload = {
+      group_id: 'g1',
+      member_id: 'm1',
+      position: 5000,
+      server_time: 1700000000123,
+    };
+    expect(stamped.server_time).toBe(1700000000123);
   });
 });
 

@@ -202,20 +202,23 @@ export interface PlaybackPlayPayload {
     group_id: string;
     member_id: string;
     position: number;
-    server_time: number;
+    /** Omitted entirely while `SyncPlayClient.isSyncReady()` is false (SPEC §5 sync-readiness law); absence is legal on both carriers — §4.2 echo law, the server's `?? time()` arm owns a missing stamp. */
+    server_time?: number;
 }
 export interface PlaybackPausePayload {
     group_id: string;
     member_id: string;
     position: number;
-    server_time: number;
+    /** Omitted entirely while `SyncPlayClient.isSyncReady()` is false (SPEC §5 sync-readiness law); absence is legal on both carriers — §4.2 echo law, the server's `?? time()` arm owns a missing stamp. */
+    server_time?: number;
 }
 export interface PlaybackSeekPayload {
     group_id: string;
     member_id: string;
     from_position: number;
     to_position: number;
-    server_time: number;
+    /** Omitted entirely while `SyncPlayClient.isSyncReady()` is false (SPEC §5 sync-readiness law); absence is legal on both carriers — §4.2 echo law, the server's `?? time()` arm owns a missing stamp. */
+    server_time?: number;
 }
 /**
  * One playback-queue entry, exactly as the live producers emit it.
@@ -317,8 +320,11 @@ export interface PlaybackSyncPayload {
      * on the hub relay (field phlix-hub `SyncPlayRelayWorker.php:1679` @f85f48ec
      * `nowMs()`, @f85f48ec). `SyncPlayClient.serverTimeToMs` normalizes
      * every delivered `server_time` to ms — the §4 ms law holds for consumers.
+     * OUTBOUND frames omit the key entirely while `SyncPlayClient.isSyncReady()`
+     * is false (SPEC §5 sync-readiness law); absence is legal on both carriers —
+     * §4.2 echo law, the server's `?? time()` arm owns a missing stamp.
      */
-    server_time: number;
+    server_time?: number;
     /**
      * `:8097` server ONLY, and only on the directed out-of-sync frame
      * (`SyncPlayManager.php:1569-1585` @84e55800); ABSENT on the group echo and on
