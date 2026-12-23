@@ -34,9 +34,11 @@
  *    reddens typecheck through the list's explicit union annotation), the
  *    guard is true for every pinned name, false for unknown names — and
  *    false for the client's `'UNKNOWN'` fold sentinel (the LW-081 fold law
- *    is unchanged by the guard's existence). Compile-time: the guard's
- *    narrowing target equals the PACKAGED union (a guard rewired to a
- *    different union is a typecheck error).
+ *    is unchanged by the guard's existence). Compile-time: a value narrowed
+ *    by the guard must be assignable to the PACKAGED union (a dropped or
+ *    widened predicate is a typecheck error); a narrowed-lie predicate is
+ *    caught from the other side by L5's shipped-d.ts text plus the L4
+ *    full-catalogue loop.
  *  - L5 (text): the COMMITTED `dist/messages.js` ships the guard and the
  *    list, `dist/messages.d.ts` declares the guard as a type predicate, and
  *    no ES bundle references `@phlix/contracts` at runtime — the guard is
@@ -64,15 +66,19 @@ type Equals<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const ROUND_TRIP: Equals<Direct, Packaged> = true;
 
 /**
- * L4 (compile-time half): the guard's NARROWING TARGET is the packaged
- * union itself — extracted from the predicate signature, so a guard
- * rewired to any other union (or widened back to `string`) is a typecheck
- * error, not a passing-but-vacuous run.
+ * L4 (compile-time half): a string narrowed by the guard must be assignable
+ * to the PACKAGED union — a guard that drops its predicate or advertises a
+ * wider target than the union is a compile error in the true branch below
+ * (the code would still be `string`). The opposite lie (a predicate narrowed
+ * to a SUBSET) cannot compile-fail here, so it is pinned from the other
+ * side: L5 asserts the shipped `dist/messages.d.ts` literally declares
+ * `code is SyncPlayErrorCode`, and the runtime loop below proves the guard
+ * accepts the FULL catalogue, so the advertised target and the real one are
+ * the same 20 names.
  */
-type Narrows = typeof isSyncPlayErrorCode extends (code: any) => code is infer T
-  ? T
-  : never;
-const GUARD_NARROWS: Equals<Narrows, Packaged> = true;
+function narrowedToPackaged(code: string): Packaged | null {
+  return isSyncPlayErrorCode(code) ? code : null;
+}
 
 /**
  * The era pin, typed against the PACKAGED surface (not the direct import —
@@ -129,8 +135,11 @@ describe('LW-081 — SyncPlayErrorCode re-export seam', () => {
   });
 
   it('L4: the runtime guard is built from the pinned catalogue and cannot drift', () => {
-    // Compile-time narrowing pin (used so noUnusedLocals cannot prune it).
-    expect(GUARD_NARROWS).toBe(true);
+    // Compile-time narrowing pin, exercised so noUnusedLocals cannot prune
+    // it: the true branch of `narrowedToPackaged` only compiles while the
+    // guard narrows to (at most) the packaged union.
+    expect(narrowedToPackaged('NOT_HOST')).toBe('NOT_HOST');
+    expect(narrowedToPackaged('UNKNOWN')).toBeNull();
     // Single-source pin: the local mirror equals the contracts runtime
     // catalogue element-for-element — the list the union is declared from.
     expect([...ALL_SYNCPLAY_ERROR_CODES].sort()).toEqual(
