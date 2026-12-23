@@ -23,6 +23,11 @@
  *  - No `engines` field is declared (SPY-S9, phlix-syncplay-038 — the full
  *    posture note is in the second block below and mirrored in the manifest's
  *    `//engines` comment; KEEP this pin true).
+ *  - `"private": true` is declared (phlix-syncplay-031, landed by S-sp-028):
+ *    the @phlix npm scope is unclaimed and this package is distributed via
+ *    git only, so the flag blocks a typo'd `npm publish` squat — the same
+ *    posture as the sibling github:-only packages @phlix/contracts and
+ *    @phlix/tokens.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
@@ -70,6 +75,15 @@ describe('package.json manifest', () => {
     // (phlix-syncplay-038). If engines is ever added to package.json,
     // rotate this pin in the SAME commit; never delete it silently.
     expect(pkg).not.toHaveProperty('engines');
+  });
+
+  it('declares "private": true — the package cannot be published by typo', () => {
+    // phlix-syncplay-031 (S-sp-028): the @phlix npm scope is unclaimed, so a
+    // stray `npm publish` would strand a squat. Sibling github:-only packages
+    // (@phlix/contracts, @phlix/tokens) carry the same posture. If the
+    // package is ever made publishable, rotate this pin in the SAME commit
+    // with a stated reason — never delete it silently.
+    expect(pkg.private).toBe(true);
   });
 });
 
