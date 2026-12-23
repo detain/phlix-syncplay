@@ -607,8 +607,13 @@ describe('deferred-lane era-cite + TOC currency', () => {
     // 2026-11-29 stamp was forward-dated against its 2026-11-27 landing; the
     // stamp rotates BACK to the true calendar day of this fix commit — same-day
     // law (stamp == date of the rotating commit, never forward) — and the pin
-    // moves with it in the same commit, same law.
-    expect(SPEC).toMatch(/\*\*Document revision:\*\* 2026-11-27/);
+    // moves with it in the same commit, same law. Re-blessed 2026-11-27 →
+    // 2026-12-23 (S-sp-007 fix round 1, review round-1 Critical): the §4.2
+    // "directed means ADDRESSED" hunk landed as a normative edit without
+    // rotating the stamp, reddening the staleness tripwire below; the stamp
+    // moves to the calendar day of this fix commit and the pin moves with it
+    // in the same commit, same law.
+    expect(SPEC).toMatch(/\*\*Document revision:\*\* 2026-12-23/);
   });
 
   it('stamp is not older than the last commit that touched SPEC.md (staleness tripwire)', () => {
