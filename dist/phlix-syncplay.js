@@ -273,10 +273,10 @@ function w(e) {
 	} };
 }
 // src/client.ts
-var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
+var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = class t {
 	constructor(e) {
 		var n;
-		c(this, "send", void 0), c(this, "now", void 0), c(this, "memberId", void 0), c(this, "memberName", void 0), c(this, "options", void 0), c(this, "timeSync", void 0), c(this, "seekThrottleMs", void 0), c(this, "seekWindowOpen", !1), c(this, "pendingSeek", null), c(this, "seekFlushTimer", null), c(this, "seekWindowDeadlineMs", 0), c(this, "group", null), c(this, "stateFoldStamp", null), c(this, "intendsMembership", !0), c(this, "destroyed", !1), c(this, "lastPingSendTime", null), c(this, "connectionEpoch", 0), c(this, "pingEpoch", 0), c(this, "consecutiveSyncRejections", 0), this.options = e, this.send = e.send, this.now = e.now, this.memberId = e.memberId, this.memberName = (n = e.memberName) == null ? "Host" : n, this.timeSync = new x(e.now), this.seekThrottleMs = t.parseSeekThrottleMs(e.seekThrottleMs);
+		c(this, "send", void 0), c(this, "now", void 0), c(this, "memberId", void 0), c(this, "memberName", void 0), c(this, "options", void 0), c(this, "timeSync", void 0), c(this, "seekThrottleMs", void 0), c(this, "seekWindowOpen", !1), c(this, "pendingSeek", null), c(this, "seekFlushTimer", null), c(this, "seekWindowDeadlineMs", 0), c(this, "group", null), c(this, "stateFoldStamp", null), c(this, "intendsMembership", !0), c(this, "destroyed", !1), c(this, "lastPingSendTime", null), c(this, "connectionEpoch", 0), c(this, "pingEpoch", 0), c(this, "consecutiveSyncRejections", 0), c(this, "consecutiveUnansweredPings", 0), this.options = e, this.send = e.send, this.now = e.now, this.memberId = e.memberId, this.memberName = (n = e.memberName) == null ? "Host" : n, this.timeSync = new x(e.now), this.seekThrottleMs = t.parseSeekThrottleMs(e.seekThrottleMs);
 	}
 	static parseSeekThrottleMs(e) {
 		if (e === void 0) return T;
@@ -447,14 +447,20 @@ var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
 	pingTime() {
 		if (this.destroyed) return;
 		let t = Math.trunc(this.now());
-		C(this.lastPingSendTime, t) && (this.lastPingSendTime = t, this.pingEpoch = this.connectionEpoch, this.dispatch(e.TIME_PING, { client_time: t }));
+		if (C(this.lastPingSendTime, t)) {
+			if (this.lastPingSendTime !== null && (this.consecutiveUnansweredPings += 1, this.consecutiveUnansweredPings === D)) {
+				var n, r;
+				(n = (r = this.options).onSyncDegraded) == null || n.call(r, this.consecutiveUnansweredPings, "unanswered_ping");
+			}
+			this.lastPingSendTime = t, this.pingEpoch = this.connectionEpoch, this.dispatch(e.TIME_PING, { client_time: t });
+		}
 	}
 	requestTimeSync() {
 		return !this.destroyed && (this.dispatch(e.TIME_SYNC, {}), !0);
 	}
 	onDisconnect() {
 		var e, t;
-		this.destroyed || (this.cancelSeekCoalescing(), this.connectionEpoch += 1, this.timeSync.reset(), this.consecutiveSyncRejections = 0, this.group = null, this.lastPingSendTime = null, (e = (t = this.options).onDisconnect) == null || e.call(t));
+		this.destroyed || (this.cancelSeekCoalescing(), this.connectionEpoch += 1, this.timeSync.reset(), this.consecutiveSyncRejections = 0, this.consecutiveUnansweredPings = 0, this.group = null, this.lastPingSendTime = null, (e = (t = this.options).onDisconnect) == null || e.call(t));
 	}
 	destroy() {
 		this.destroyed = !0, this.cancelSeekCoalescing(), this.timeSync.reset(), this.group = null, this.lastPingSendTime = null;
@@ -537,17 +543,18 @@ var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
 		if (n === null) return;
 		let r = e, i = typeof r.client_time == "number" && Number.isFinite(r.client_time) ? r.client_time : null;
 		if (i !== null && i !== n || this.pingEpoch !== this.connectionEpoch) return;
+		this.consecutiveUnansweredPings = 0;
 		let a = Math.trunc(this.now()), o = i == null ? n : i;
 		if (i === null && !t.pongFallbackRoundOk(o, r.server_time, a)) {
 			var s, c;
-			this.consecutiveSyncRejections += 1, (s = (c = this.options).onSyncDegraded) == null || s.call(c, this.consecutiveSyncRejections);
+			this.consecutiveSyncRejections += 1, (s = (c = this.options).onSyncDegraded) == null || s.call(c, this.consecutiveSyncRejections, "rejected_pong");
 			return;
 		}
 		this.lastPingSendTime = null;
 		let l = typeof r.server_time == "number" && Number.isFinite(r.server_time) ? t.pongServerTimeOrReject(o, r.server_time) : null;
 		if (l === null) {
 			var u, d;
-			this.consecutiveSyncRejections += 1, (u = (d = this.options).onSyncDegraded) == null || u.call(d, this.consecutiveSyncRejections);
+			this.consecutiveSyncRejections += 1, (u = (d = this.options).onSyncDegraded) == null || u.call(d, this.consecutiveSyncRejections, "rejected_pong");
 		} else if (this.timeSync.addSample(o, l, l, a)) {
 			var f, p;
 			this.consecutiveSyncRejections = 0, (f = (p = this.options).onSync) == null || f.call(p, {
@@ -557,7 +564,7 @@ var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
 			});
 		} else {
 			var m, h;
-			this.consecutiveSyncRejections += 1, (m = (h = this.options).onSyncDegraded) == null || m.call(h, this.consecutiveSyncRejections);
+			this.consecutiveSyncRejections += 1, (m = (h = this.options).onSyncDegraded) == null || m.call(h, this.consecutiveSyncRejections, "rejected_pong");
 		}
 	}
 	static normalizeMembers(e, t) {
@@ -586,7 +593,7 @@ var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
 		return e < 1e12 ? e * 1e3 : e;
 	}
 	static saneServerStamp(e) {
-		if (!(typeof e != "number" || !Number.isFinite(e) || e < 1e3)) return e >= 1e12 && e < O || e >= 1e9 && e < 4e9 ? t.serverTimeToMs(e) : void 0;
+		if (!(typeof e != "number" || !Number.isFinite(e) || e < 1e3)) return e >= 1e12 && e < k || e >= 1e9 && e < 4e9 ? t.serverTimeToMs(e) : void 0;
 	}
 	static serverTimeOrNow(e, n) {
 		var r;
@@ -684,7 +691,7 @@ var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
 			return;
 		}
 		let m = s.group_id, h = t.strOrNull(s.host_id), g = t.saneServerStamp(e.timestamp);
-		if (g !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === m && this.stateFoldStamp.stampMs - g > D) {
+		if (g !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === m && this.stateFoldStamp.stampMs - g > O) {
 			var _, v;
 			(_ = (v = this.options).onFrameDropped) == null || _.call(v, "malformed", e);
 			return;
@@ -726,8 +733,8 @@ var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
 		(n = (r = this.options).onState) == null || n.call(r, this.group, typeof o.your_id == "string" ? o.your_id : void 0);
 		let T = o.your_id;
 		if (typeof T == "string" && T !== this.memberId) {
-			var E, O;
-			(E = (O = this.options).onIdentityMismatch) == null || E.call(O, T, this.memberId);
+			var E, D;
+			(E = (D = this.options).onIdentityMismatch) == null || E.call(D, T, this.memberId);
 		}
 	}
 	handlePlayback(e, n) {
@@ -903,7 +910,7 @@ var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
 		if (typeof r.member_id != "string" || typeof r.group_id != "string" || !(typeof r.server_time == "number" && Number.isFinite(r.server_time)) || !(typeof r.offset_ms == "number" && Number.isFinite(r.offset_ms)) || !(typeof r.latency_ms == "number" && Number.isFinite(r.latency_ms)) || !(typeof r.drift_rate == "number" && Number.isFinite(r.drift_rate)) || typeof r.is_stable != "boolean") {
 			var i, a;
 			(i = (a = this.options).onFrameDropped) == null || i.call(a, "malformed", e);
-		} else if (Math.abs(r.offset_ms) > k || r.latency_ms < 0 || r.latency_ms > 1e3 || r.drift_rate < A || r.drift_rate > j) {
+		} else if (Math.abs(r.offset_ms) > A || r.latency_ms < 0 || r.latency_ms > 1e3 || r.drift_rate < j || r.drift_rate > M) {
 			var o, s;
 			(o = (s = this.options).onFrameDropped) == null || o.call(s, "malformed", e);
 		} else (t = (n = this.options).onTimeSync) == null || t.call(n, {
@@ -938,6 +945,6 @@ var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
 		this.send(d(e, t, this.now));
 	}
 };
-export { n as ALL_MESSAGE_TYPES, i as ALL_SYNCPLAY_ERROR_CODES, v as DRIFT_CORRECTION_FACTOR, b as DRIFT_RATE_MAX, y as DRIFT_RATE_MIN, g as MAX_ACCEPTABLE_RTT, h as OFFSET_SAMPLE_COUNT, S as PING_INTERVAL_MS, t as PROTOCOL_VERSION, _ as STABILITY_VARIANCE_THRESHOLD, e as SYNCPLAY_MESSAGE_TYPES, M as SyncPlayClient, x as TimeSync, f as decodeMessage, d as encodeMessage, p as isCanonicalFrame, a as isSyncPlayErrorCode, r as isValidMessageType, m as serializeMessage, w as startPinger, C as timePingAllowed };
+export { n as ALL_MESSAGE_TYPES, i as ALL_SYNCPLAY_ERROR_CODES, v as DRIFT_CORRECTION_FACTOR, b as DRIFT_RATE_MAX, y as DRIFT_RATE_MIN, g as MAX_ACCEPTABLE_RTT, h as OFFSET_SAMPLE_COUNT, S as PING_INTERVAL_MS, t as PROTOCOL_VERSION, _ as STABILITY_VARIANCE_THRESHOLD, e as SYNCPLAY_MESSAGE_TYPES, N as SyncPlayClient, x as TimeSync, f as decodeMessage, d as encodeMessage, p as isCanonicalFrame, a as isSyncPlayErrorCode, r as isValidMessageType, m as serializeMessage, w as startPinger, C as timePingAllowed };
 
 //# sourceMappingURL=phlix-syncplay.js.map

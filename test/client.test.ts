@@ -27,6 +27,9 @@ function makeHarness(memberId = 'me') {
   const joined: Array<{ id: string; name: string }> = [];
   const left: Array<{ id: string; name: string }> = [];
   const degraded: number[] = [];
+  // S-sp-013: the same fires with their stated reason — the streak array
+  // above keeps its pre-013 meaning (pins unchanged), this one narrates it.
+  const degradedEvents: Array<{ streak: number; reason: string | undefined }> = [];
   const hostChanges: Array<string | null> = [];
   const disconnects: number[] = [];
   const unknown: UnknownFrame[] = [];
@@ -42,13 +45,16 @@ function makeHarness(memberId = 'me') {
     onError: (code, message) => errors.push({ code, message }),
     onMemberJoined: (m) => joined.push(m),
     onMemberLeft: (m) => left.push(m),
-    onSyncDegraded: (streak) => degraded.push(streak),
+    onSyncDegraded: (streak, reason) => {
+      degraded.push(streak);
+      degradedEvents.push({ streak, reason });
+    },
     onHostChanged: (h) => hostChanges.push(h),
     onDisconnect: () => disconnects.push(1),
     onUnknownFrame: (frame) => unknown.push(frame),
   });
 
-  return { client, sent, clock, states, syncs, commands, errors, joined, left, degraded, hostChanges, disconnects, unknown };
+  return { client, sent, clock, states, syncs, commands, errors, joined, left, degraded, degradedEvents, hostChanges, disconnects, unknown };
 }
 
 function groupStateMessage(hostId: string, yourId: string): RawMessage {
@@ -2852,6 +2858,109 @@ describe('SyncPlayClient — degraded time-sync is observable (W-min124 M-SYNCPL
     h.sent.length = 0;
     h.client.pingTime(); // slot was released before the t2 gate (M-SYNCPLAY-13 law)
     expect(h.sent).toHaveLength(1);
+  });
+});
+
+describe('SyncPlayClient — unanswered pings age out into a degraded signal (S-sp-013, finding syncplay-014)', () => {
+  const pings = (sent: RawMessage[]) => sent.filter((m) => m.type === SYNCPLAY_MESSAGE_TYPES.TIME_PING);
+
+  it('N consecutive aged-out rounds fire onSyncDegraded ONCE with the stated reason; the aging escape itself is unchanged', () => {
+    const h = makeHarness();
+    h.clock.set(1000);
+    h.client.pingTime(); // round 1 sent, never answered
+    expect(h.degraded).toHaveLength(0); // fresh slot: nothing aged
+    h.clock.set(2001); // one ms past MAX_ACCEPTABLE_RTT: round 1 aged out
+    h.client.pingTime();
+    expect(h.degraded).toHaveLength(0); // ONE unanswered round is ordinary loss — silent
+    expect(pings(h.sent)).toHaveLength(2); // the re-ping escape fired as before
+    h.clock.set(3002);
+    h.client.pingTime(); // round 2 aged out → threshold
+    expect(h.degradedEvents).toEqual([{ streak: 2, reason: 'unanswered_ping' }]);
+    expect(pings(h.sent)).toHaveLength(3);
+    h.clock.set(4003);
+    h.client.pingTime(); // round 3 aged out — the streak HOLDS, no second fire
+    h.clock.set(5004);
+    h.client.pingTime(); // round 4 aged out — still once
+    expect(h.degradedEvents).toHaveLength(1);
+    expect(pings(h.sent)).toHaveLength(5); // pacing never stopped
+  });
+
+  it('a pong ANSWERING the outstanding round resets the streak — even when its sample is rejected', () => {
+    const h = makeHarness();
+    h.clock.set(1000);
+    h.client.pingTime();
+    h.clock.set(2001);
+    h.client.pingTime(); // aged once (count 1), slot now 2001
+    // The pong for 2001 lands and is RTT-REJECTED (server_time makes rtt 2000)
+    // — a refusal still proves the peer is talking: the unanswered streak is
+    // over, and the rejection rides the 'rejected_pong' class as before.
+    h.clock.set(4001);
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG,
+      protocol_version: 1,
+      client_time: 2001,
+      server_time: 3001,
+    });
+    expect(h.degradedEvents).toEqual([{ streak: 1, reason: 'rejected_pong' }]);
+    // Two fresh aged-out rounds start counting from zero again.
+    h.clock.set(5002);
+    h.client.pingTime(); // slot null (pong consumed it): no aging, just a send
+    h.clock.set(6003);
+    h.client.pingTime(); // count 1 — silent
+    h.clock.set(7004);
+    h.client.pingTime(); // count 2 — fires again at the threshold, streak 2
+    expect(h.degradedEvents).toEqual([
+      { streak: 1, reason: 'rejected_pong' },
+      { streak: 2, reason: 'unanswered_ping' },
+    ]);
+  });
+
+  it('a straggler pong (wrong echo) is NOT an answer — the unanswered streak keeps counting', () => {
+    const h = makeHarness();
+    h.clock.set(1000);
+    h.client.pingTime();
+    h.clock.set(2001);
+    h.client.pingTime(); // count 1, slot 2001
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG,
+      protocol_version: 1,
+      client_time: 999, // belongs to no round this client sent
+      server_time: 1000,
+    });
+    h.clock.set(3002);
+    h.client.pingTime(); // round 2 aged out despite the straggler → fires
+    expect(h.degradedEvents).toEqual([{ streak: 2, reason: 'unanswered_ping' }]);
+  });
+
+  it('onDisconnect resets the unanswered streak — the fresh connection starts honest at zero', () => {
+    const h = makeHarness();
+    h.clock.set(1000);
+    h.client.pingTime();
+    h.clock.set(2001);
+    h.client.pingTime(); // count 1
+    h.client.onDisconnect(); // sanctioned per-connection reset
+    h.clock.set(3002);
+    h.client.pingTime(); // slot cleared by disconnect: plain send, no aging
+    h.clock.set(4003);
+    h.client.pingTime(); // count 1 again — NOT 2, so nothing fires
+    expect(h.degraded).toHaveLength(0);
+    h.clock.set(5004);
+    h.client.pingTime(); // count 2 on the NEW connection's history → fires
+    expect(h.degradedEvents).toEqual([{ streak: 2, reason: 'unanswered_ping' }]);
+  });
+
+  it('the pre-existing class now names its reason; a one-arg listener still sees the streak', () => {
+    const h = makeHarness();
+    h.client.pingTime();
+    h.clock.set(3000);
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG,
+      protocol_version: 1,
+      client_time: 1000,
+      server_time: 2000, // rtt 2000 > 1000 → REJECT
+    });
+    expect(h.degraded).toEqual([1]); // legacy shape: the streak, unchanged
+    expect(h.degradedEvents).toEqual([{ streak: 1, reason: 'rejected_pong' }]);
   });
 });
 

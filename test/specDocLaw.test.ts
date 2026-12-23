@@ -336,7 +336,9 @@ describe('W-min124 observability + hygiene markers are named where consumers can
     expect(CLIENT).toMatch(/M-SYNCPLAY-16/);
     expect(CLIENT).toMatch(/M-SYNCPLAY-19/);
     expect(README).toMatch(/onMemberLeft: \(\{ id, name \}\)/);
-    expect(README).toMatch(/onSyncDegraded: \(consecutiveRejections\)/);
+    // S-sp-013: the row's signature gained the optional `reason` param —
+    // the pin tracks the shipped surface, not its pre-013 shape.
+    expect(README).toMatch(/onSyncDegraded: \(consecutiveRejections, reason\)/);
   });
 });
 
@@ -726,5 +728,19 @@ describe('LW-042/LW-043/LW-044 law text on the contract surfaces (fix wave w02-L
   it('the onSyncDegraded contract names the no-usable-server_time class and the reset law (LW-043)', () => {
     expect(CLIENT).toContain('no usable server_time');
     expect(CLIENT).toContain('this.consecutiveSyncRejections = 0;');
+  });
+});
+
+describe('S-sp-013 age-out degraded signal is named where consumers can find it (finding syncplay-014)', () => {
+  it('README names getSampleAgeMs as the polling escape hatch for the silent partition', () => {
+    expect(README).toMatch(/getSampleAgeMs\(\)[^\n]*polling escape hatch|polling escape hatch[^\n]*getSampleAgeMs\(\)/);
+    expect(README).toMatch(/onSyncDegraded: \(consecutiveRejections, reason\)/);
+    expect(README).toMatch(/'unanswered_ping'/);
+  });
+
+  it('client.ts carries the two-class contract: the reason union, the threshold, the once-fire', () => {
+    expect(CLIENT).toContain("export type SyncDegradedReason = 'rejected_pong' | 'unanswered_ping';");
+    expect(CLIENT).toContain('const UNANSWERED_PING_DEGRADE_THRESHOLD = 2;');
+    expect(CLIENT).toContain("this.consecutiveUnansweredPings === UNANSWERED_PING_DEGRADE_THRESHOLD");
   });
 });

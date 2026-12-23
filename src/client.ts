@@ -87,6 +87,18 @@ export interface TimeSyncStatus {
 export type FrameDropReason = 'undecodable' | 'malformed' | 'send-failed';
 
 /**
+ * Why {@link SyncPlayClientOptions.onSyncDegraded} fired (S-sp-013, finding
+ * syncplay-014). `'rejected_pong'`: the pre-existing class — a matched pong
+ * completed the round trip but its sample was REJECTED (the SPEC §5 NTP
+ * window, or the pong carries no usable server_time at all; LW-043).
+ * `'unanswered_ping'`: the class that used to be silent — a ping round aged
+ * out of the §10.1 single-flight slot with NO pong at all (a half-open
+ * transport emits neither FIN nor error), {@link
+ * UNANSWERED_PING_DEGRADE_THRESHOLD} consecutive rounds in a row.
+ */
+export type SyncDegradedReason = 'rejected_pong' | 'unanswered_ping';
+
+/**
  * Constructor options. `send` and `now` are required; everything else is an
  * optional callback. `send` receives the RAW message object (already framed);
  * the consumer serializes and writes it to its transport.
@@ -281,27 +293,56 @@ export interface SyncPlayClientOptions {
   onIdentityMismatch?: (_serverYourId: string, _clientMemberId: string) => void;
   onSync?: (_status: TimeSyncStatus) => void;
   /**
-   * A matched pong completed its round trip but the sample was REJECTED: by
-   * the NTP window (`rtt < 0 || rtt > MAX_ACCEPTABLE_RTT`, SPEC §5), or
-   * because the pong carries no usable server_time at all — absent or
-   * non-finite t2 measures nothing and now counts as a rejection too
-   * (LW-043, review `syncplay__asphp` #3; it used to return in silence).
-   * Pre-fix every rejection was silent: a distant member (cellular /
-   * intercontinental RTT against a home server, realistic at
-   * `MAX_ACCEPTABLE_RTT = 1000`) watched `isStable()` sit `false` forever
+   * Sync degraded — two trigger classes, one event-additive surface
+   * (S-sp-013, finding syncplay-014).
+   *
+   * `'rejected_pong'` (the original class): a matched pong completed its
+   * round trip but the sample was REJECTED — by the NTP window (`rtt < 0 ||
+   * rtt > MAX_ACCEPTABLE_RTT`, SPEC §5), or because the pong carries no
+   * usable server_time at all; absent or non-finite t2 measures nothing and
+   * counts as a rejection too (LW-043, review `syncplay__asphp` #3; it used
+   * to return in silence). Pre-fix every rejection was silent: a distant
+   * member (cellular / intercontinental RTT against a home server, realistic
+   * at `MAX_ACCEPTABLE_RTT = 1000`) watched `isStable()` sit `false` forever
    * with no signal to explain it (W-min124 M-SYNCPLAY-14, review
    * `syncplay__gameux` m3). Fires per rejection with the CURRENT
-   * consecutive-rejection streak; any accepted sample resets the streak to 0
-   * and fires nothing, and {@link SyncPlayClient.onDisconnect}
-   * resets it as well — the streak is per-connection measurement history
-   * (LW-043): the fresh connection after a reconnect starts honest at zero.
+   * consecutive-rejection streak.
+   *
+   * `'unanswered_ping'` (the new trigger condition): a ping round AGED OUT
+   * of the §10.1 single-flight slot with NO pong ever arriving — the silent
+   * partition: a half-open transport emits neither FIN nor error, so the
+   * slot freed via {@link timePingAllowed} and the client kept serving the
+   * last group state confidently with ZERO events. The FIRST
+   * {@link UNANSWERED_PING_DEGRADE_THRESHOLD} consecutive aged-out rounds are
+   * silent exactly as before (the aging escape itself is unchanged law); on
+   * the Nth the streak N fires ONCE with this reason — not per round — and
+   * the streak then holds until a pong ANSWERS the outstanding round (even
+   * a refused or rejected one — an answer proves the peer is talking; a
+   * straggler from another round or generation is not an answer) or a
+   * sanctioned reset. A consumer
+   * that wants to poll instead of subscribe reads
+   * `getTimeSync().getSampleAgeMs()` — ms since the last ACCEPTED sample,
+   * `null` with none (README "Time sync").
+   *
+   * Both classes share the reset law: any accepted sample resets the streak
+   * to 0 and fires nothing, and {@link SyncPlayClient.onDisconnect} resets it
+   * as well — the streak is per-connection measurement history (LW-043): the
+   * fresh connection after a reconnect starts honest at zero.
    * {@link SyncPlayClient.destroy} does NOT reset it (every reader sits
    * behind the terminal latch, so a reset there would be unreadable). The
-   * library deliberately picks no "degraded" threshold — after N rejections
-   * is consumer policy (spinner copy, retry pacing, transport hint).
-   * Observes what was already true at the boundary; changes no sync math.
+   * library deliberately picks no rejection "degraded" threshold — after N
+   * rejections is consumer policy (spinner copy, retry pacing, transport
+   * hint); the N for the unanswered class is the shipped
+   * {@link UNANSWERED_PING_DEGRADE_THRESHOLD}. The `reason` is the THIRD,
+   * optional parameter: a pre-S-sp-013 one-arg listener keeps compiling and
+   * keeps receiving the streak — it just cannot tell the classes apart.
+   * Observes what was already true at the boundary; changes no sync math and
+   * no pacing law.
    */
-  onSyncDegraded?: (_consecutiveRejections: number) => void;
+  onSyncDegraded?: (
+    _consecutiveRejections: number,
+    _reason?: SyncDegradedReason,
+  ) => void;
   onPlaybackCommand?: (_command: PlaybackCommand) => void;
   onMemberJoined?: (_member: { id: string; name: string }) => void;
   /**
@@ -602,6 +643,24 @@ const DEFAULT_SEEK_THROTTLE_MS = 250;
 const SEEK_STALE_GRACE_MS = 2000;
 
 /**
+ * S-sp-013 (finding syncplay-014): how many CONSECUTIVE aged-out unanswered
+ * ping rounds declare the sync path degraded. The §10.1 single-flight law
+ * frees a ping's slot after `MAX_ACCEPTABLE_RTT` (1000 ms) with no pong —
+ * the aging escape that keeps a lost pong from wedging sync. A single
+ * unanswered round is ordinary loss; a half-open transport (no FIN, no
+ * error — the silent partition) starves the estimator forever, and before
+ * this step it did so with ZERO events: `onSyncDegraded` only ever heard
+ * about matched-but-rejected pongs. Two consecutive losses is the estate's
+ * minimal "this is not one dropped packet" verdict — one more round than
+ * the M-SYNCPLAY-13 escape itself needs to prove the peer stopped talking,
+ * and cheap enough that a consumer's degraded UI flips inside a couple of
+ * cadences, not minutes. The count is per-connection measurement history
+ * like the rejection streak it rides: {@link SyncPlayClient.onDisconnect}
+ * resets it, an answering pong (even a refused one) resets it.
+ */
+const UNANSWERED_PING_DEGRADE_THRESHOLD = 2;
+
+/**
  * S-syncplay-25 (finding phlix-syncplay-030): clock-step tolerance for the
  * opportunistic monotonic-stamp guard on `group_state` folds. A fold is
  * refused as stale only when it sits MORE than this far below the last
@@ -797,6 +856,15 @@ export class SyncPlayClient {
    * becomes observable.
    */
   private consecutiveSyncRejections = 0;
+  /**
+   * S-sp-013 (finding syncplay-014): consecutive ping rounds that AGED OUT
+   * of the §10.1 slot with no pong — the silent-partition counter. It rides
+   * the same per-connection reset law as {@link consecutiveSyncRejections}
+   * (`onDisconnect` zeroes it; an answering pong zeroes it) and fires
+   * `onSyncDegraded(streak, 'unanswered_ping')` ONCE, at
+   * {@link UNANSWERED_PING_DEGRADE_THRESHOLD}.
+   */
+  private consecutiveUnansweredPings = 0;
 
   constructor(options: SyncPlayClientOptions) {
     this.options = options;
@@ -1603,6 +1671,26 @@ export class SyncPlayClient {
     if (!timePingAllowed(this.lastPingSendTime, t1)) {
       return;
     }
+    // S-sp-013 (finding syncplay-014): reaching here WITH a slot still set
+    // means the predicate refused an AGED round — no pong ever answered it
+    // (the slot frees only on a matched pong, onDisconnect and destroy).
+    // One unanswered round is ordinary loss; N consecutive ones is the
+    // silent partition — a half-open transport that emits neither FIN nor
+    // error, so every other observable stayed silent and the consumer kept
+    // serving stale sync confidently. Count it; fire `onSyncDegraded` ONCE,
+    // at the threshold, with the stated reason. The aging escape itself is
+    // UNCHANGED law: the re-ping below proceeds exactly as before, and a
+    // BACKWARD clock step (the negative-age arm of `timePingAllowed`) is the
+    // same lost round — it too goes unanswered and counts.
+    if (this.lastPingSendTime !== null) {
+      this.consecutiveUnansweredPings += 1;
+      if (this.consecutiveUnansweredPings === UNANSWERED_PING_DEGRADE_THRESHOLD) {
+        this.options.onSyncDegraded?.(
+          this.consecutiveUnansweredPings,
+          'unanswered_ping',
+        );
+      }
+    }
     this.lastPingSendTime = t1;
     this.pingEpoch = this.connectionEpoch;
     this.dispatch(SYNCPLAY_MESSAGE_TYPES.TIME_PING, { client_time: t1 });
@@ -1691,6 +1779,11 @@ export class SyncPlayClient {
     // a fresh connection starts honest at zero (mirrors the timeSync.reset
     // two lines above, same rationale).
     this.consecutiveSyncRejections = 0;
+    // S-sp-013: same per-connection law for the unanswered-round streak —
+    // the fresh connection starts honest at zero, and a new partition on
+    // the new path must earn its OWN N aged-out rounds before the signal
+    // fires (the drop itself already freed the slot; §10.1 item 3).
+    this.consecutiveUnansweredPings = 0;
     this.group = null;
     this.lastPingSendTime = null;
     this.options.onDisconnect?.();
@@ -1928,6 +2021,15 @@ export class SyncPlayClient {
       return;
     }
 
+    // S-sp-013 (finding syncplay-014): a pong that reaches THIS line answers
+    // the outstanding round — even if every gate below refuses it (a refused
+    // pong still proves the peer is talking). The unanswered streak is over;
+    // the age-out signal can start a fresh run of counting from zero. The
+    // echo-mismatch and stale-generation returns ABOVE deliberately do NOT
+    // reset: a straggler from another round or another generation is not an
+    // answer to THIS round, which still sits unanswered.
+    this.consecutiveUnansweredPings = 0;
+
     // SPY-2: t4 on the same integer-ms scale as t1 (see {@link pingTime}).
     const t4 = Math.trunc(this.now());
     // Prefer the matched echo; otherwise fall back to our recorded send time
@@ -1948,7 +2050,7 @@ export class SyncPlayClient {
     // M-SYNCPLAY-13's release-before-the-t2-gate ordering stands verbatim.
     if (echoed === null && !SyncPlayClient.pongFallbackRoundOk(t1, pong.server_time, t4)) {
       this.consecutiveSyncRejections += 1;
-      this.options.onSyncDegraded?.(this.consecutiveSyncRejections);
+      this.options.onSyncDegraded?.(this.consecutiveSyncRejections, 'rejected_pong');
       return;
     }
 
@@ -1976,7 +2078,7 @@ export class SyncPlayClient {
       // forever. The round is still consumed and the slot released above
       // (M-SYNCPLAY-13 untouched); only the silence is cured.
       this.consecutiveSyncRejections += 1;
-      this.options.onSyncDegraded?.(this.consecutiveSyncRejections);
+      this.options.onSyncDegraded?.(this.consecutiveSyncRejections, 'rejected_pong');
       return;
     }
 
@@ -1996,7 +2098,7 @@ export class SyncPlayClient {
       // no event at all and no way to tell "measuring" from "silently
       // failing". Surface the streak; the consumer owns the threshold.
       this.consecutiveSyncRejections += 1;
-      this.options.onSyncDegraded?.(this.consecutiveSyncRejections);
+      this.options.onSyncDegraded?.(this.consecutiveSyncRejections, 'rejected_pong');
     }
   }
 

@@ -150,7 +150,7 @@ const client = new SyncPlayClient({
   },
   onIdentityMismatch: (serverYourId, clientMemberId) => { /* fires per accepted group_state whose stamped `your_id` contradicts this client's CURRENT id — AFTER that frame's onState; the ghost-identity alarm, and the intended call site for `adoptServerIdentity` (SPEC §9.2) */ },
   onSync: ({ offset, latency, isStable }) => { /* time-sync status */ },
-  onSyncDegraded: (consecutiveRejections) => { /* fires per matched-but-rejected ping round (rtt outside SPEC §5's window, or a pong with no usable server_time); resets on any acceptance and on onDisconnect (not on destroy) — consumer owns the threshold */ },
+  onSyncDegraded: (consecutiveRejections, reason) => { /* two classes, one hook: 'rejected_pong' — fires per matched-but-rejected ping round (rtt outside SPEC §5's window, or a pong with no usable server_time); 'unanswered_ping' — fires ONCE when 2 consecutive ping rounds age out of the SPEC §10.1 single-flight slot with no pong at all (the silent partition: a half-open transport frees the slot via timePingAllowed and used to produce zero events). Streaks reset on any accepted sample or any pong answering the outstanding round, and on onDisconnect (not on destroy) — consumer owns the rejection threshold. Prefer the event; the polling escape hatch is getTimeSync().getSampleAgeMs() — ms since the last accepted sample, null with none */ },
   onPlaybackCommand: ({ type, position, serverTime }) => { /* apply locally */ },
   onMemberJoined: ({ id, name }) => {},
   onMemberLeft: ({ id, name }) => {}, // roster diff inside a same-group group_state (SPEC §6 leave law)
@@ -461,6 +461,21 @@ function connect() {
   ws.onerror = onDrop;
 }
 ```
+
+**What the loop tells you when the peer goes quiet** (S-sp-013, finding
+syncplay-014): a half-open transport emits neither FIN nor error, so the
+socket above never drops and `onDrop` never runs — yet every `pingTime()`
+round ages out of the §10.1 slot unanswered. The library now converts that
+silence into a signal: `onSyncDegraded(streak, 'unanswered_ping')` fires
+**once** when 2 consecutive rounds age out with no pong (the first aged
+round is ordinary loss and stays silent — the aging escape itself is
+unchanged law), and the streak resets when a pong answers the outstanding
+round, when a sample is accepted, or on `onDisconnect()`. A consumer that
+prefers polling to subscribing reads `client.getTimeSync().getSampleAgeMs()`
+— the polling escape hatch: ms since the last ACCEPTED sample, `null` when
+the window never filled. Compare it against your own freshness bound (the
+library deliberately ships no default — the server's `TimeSync.php` has no
+freshness bound either) and `reset()` + re-ping when you exceed it.
 
 ### Lower-level pieces
 
