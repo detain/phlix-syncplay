@@ -1564,7 +1564,12 @@ which trusts the same server-set ids (§9 item 3).
 Send **pacing** is likewise client behavior, not wire shape:
 `@phlix/syncplay` coalesces key-repeat seek bursts into at most one
 `syncplay_playback_seek` frame per throttle window before the frame reaches the
-wire (README "Command repeat policy"; `seekThrottleMs`). Nothing in this
+wire (README "Command repeat policy"; `seekThrottleMs`). Since S-sp-031 the
+trailing frame of a window is *at most* one in earnest: a pending target
+superseded by an accepted `syncplay_group_state` whose position has reached or
+passed it, or aged past the window plus timer grace at flush time, is dropped
+client-side and never reaches the wire at all — servers see fewer seek frames,
+never a different frame shape. Nothing in this
 section changes for the frames that do arrive — the server authorizes and
 re-stamps each one exactly as above.
 

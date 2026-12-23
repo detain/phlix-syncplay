@@ -195,8 +195,24 @@ export interface SyncPlayClientOptions {
    * unthrottled path, so every existing consumer call pattern keeps working
    * unchanged); repeats within the window are merged LATEST-WINS (an
    * intermediate seek target is meaningless — only the last position matters),
-   * and exactly ONE trailing frame carrying the last target flushes when the
+   * and at most ONE trailing frame carrying the last target flushes when the
    * window closes. A sustained hold is capped at one frame per window.
+   *
+   * S-sp-031 (finding syncplay-038): the trailing flush carries two DROP
+   * laws, so "at most one" — a coalesced seek is an intent with an expiry,
+   * not a promise. (1) SUPERSESSION: an accepted `syncplay_group_state`
+   * whose folded `playback_position` has reached or passed the pending
+   * target (from the target's direction — backward seeks included) cancels
+   * the window; the room already got there, shipping would drag it back.
+   * (2) AGE: a flush that fires more than one window plus 2000 ms of timer
+   * grace after the pending target's last merge is DROPPED, not sent — the
+   * classic shape is a background-tab clamp or device suspend holding the
+   * one owned timer until the viewer has long moved on (the ghost-seek).
+   * Both drops are silent (no `onFrameDropped`: the frame never existed,
+   * same posture as the leave/disconnect cancel) and lawful: the leading
+   * edge of any NEW intent after them dispatches normally. `0` disables
+   * coalescing entirely — and with it both laws, since nothing is ever
+   * pending.
    *
    * `0` is the documented escape hatch: pure passthrough — every call
    * dispatches synchronously and this library schedules no timers at all.
@@ -568,6 +584,24 @@ export interface SyncPlayClientOptions {
 const DEFAULT_SEEK_THROTTLE_MS = 250;
 
 /**
+ * S-sp-031 (finding syncplay-038): grace riding on top of the coalescing
+ * window in the trailing-seek AGE law. A flush firing within
+ * `seekThrottleMs + this` of the pending target's merge stamp is ON TIME —
+ * ordinary `setTimeout` lateness is milliseconds, and the age law must not
+ * convict it. What it does convict is a throttled clock: a background-tab
+ * clamp or a device suspend defers the one owned timer by SECONDS (the
+ * README's "Command repeat policy" section already warns consumers about
+ * browser timer clamping for their own cadence timers), so the trailing
+ * seek of a burst can fire minutes
+ * after the viewer let go — the ghost-seek class. 2000 ms is the estate's
+ * established clock-jitter magnitude (`STATE_STAMP_CLOCK_STEP_TOLERANCE_MS`
+ * below, server SyncPlayManager's own repair-loop tolerance); anything
+ * older than a full window plus this grace is an intent the room has
+ * outlived, and it is dropped rather than shipped.
+ */
+const SEEK_STALE_GRACE_MS = 2000;
+
+/**
  * S-syncplay-25 (finding phlix-syncplay-030): clock-step tolerance for the
  * opportunistic monotonic-stamp guard on `group_state` folds. A fold is
  * refused as stale only when it sits MORE than this far below the last
@@ -679,10 +713,31 @@ export class SyncPlayClient {
   private readonly seekThrottleMs: number;
   /** True while a coalescing window is open (a trailing flush timer is armed). */
   private seekWindowOpen = false;
-  /** The LAST (from,to) pair seen during the open window — latest-wins merge. */
-  private pendingSeek: { from: number; to: number } | null = null;
+  /**
+   * The LAST (from,to) pair seen during the open window — latest-wins merge.
+   * S-sp-031 (finding syncplay-038): the pair now carries its own age record
+   * — `stampedAtMs` is when THIS target was merged, `windowDeadlineMs` the
+   * due-close instant of the window holding it. The two trailing-drop laws
+   * (supersession in `handleGroupState`, aging in `closeSeekWindow`) judge a
+   * pending seek by them; the finding was exactly that a pending seek carried
+   * no stamp, so a throttled clock could flush it minutes late, long after
+   * the viewer moved on.
+   */
+  private pendingSeek: {
+    from: number;
+    to: number;
+    stampedAtMs: number;
+    windowDeadlineMs: number;
+  } | null = null;
   /** The single owned flush timer (present only while {@link seekWindowOpen}). */
   private seekFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * S-sp-031: the due-close instant (integer ms on the library's Date.now()
+   * clock contract) of the CURRENT coalescing window, written at
+   * {@link openSeekWindow} and stamped into every target merged into that
+   * window. Meaningful only while {@link seekWindowOpen}.
+   */
+  private seekWindowDeadlineMs = 0;
 
   private group: SyncPlayGroup | null = null;
   /**
@@ -1138,14 +1193,20 @@ export class SyncPlayClient {
    * dispatch: every call ships one frame synchronously. WITH it on, the first
    * call of a burst ships synchronously and repeats merge into a single
    * trailing frame at the window's close — the wire never sees an
-   * intermediate target.
+   * intermediate target. The trailing frame is not guaranteed: a pending
+   * target superseded by a `group_state` position at-or-past it, or aged
+   * past the window plus timer grace at flush time, is dropped (the two
+   * laws — with their silent-cancel posture — are on
+   * {@link SyncPlayClientOptions.seekThrottleMs}; S-sp-031).
    *
    * Returns whether the intent was ACCEPTED for the wire — `false` with no
    * cached group; `true` both when a frame dispatched synchronously and when
-   * the call merged latest-wins into an open window (CONSOLIDATED m4). The
-   * one lossy path left is the timer flush whose group vanished (defensive
-   * arm in `closeSeekWindow`) or whose `send` threw (guarded —
-   * `'send-failed'` on {@link SyncPlayClientOptions.onFrameDropped}).
+   * the call merged latest-wins into an open window (CONSOLIDATED m4).
+   * Acceptance is not delivery: the merged intent can still be dropped by
+   * the two S-sp-031 laws above, and the lossy timer-flush arms stay the
+   * vanished group (defensive arm in `closeSeekWindow`) and a `send` that
+   * threw (guarded — `'send-failed'` on
+   * {@link SyncPlayClientOptions.onFrameDropped}).
    *
    * @throws TypeError on non-finite or negative position
    */
@@ -1157,8 +1218,17 @@ export class SyncPlayClient {
     }
     if (this.seekWindowOpen) {
       // Latest-wins: replace the pending target; intermediate seeks are
-      // meaningless, so nothing else from the burst survives.
-      this.pendingSeek = { from: fromPosition, to: toPosition };
+      // meaningless, so nothing else from the burst survives. S-sp-031
+      // (finding syncplay-038): the replacement carries a FRESH age stamp —
+      // the window flushes the LAST target, so the age that matters is when
+      // THIS merge happened, not when the burst started (an unbroken hold
+      // stays young; only a silent tail ages).
+      this.pendingSeek = {
+        from: fromPosition,
+        to: toPosition,
+        stampedAtMs: Math.trunc(this.now()),
+        windowDeadlineMs: this.seekWindowDeadlineMs,
+      };
       return true;
     }
     this.dispatchSeek(fromPosition, toPosition);
@@ -1227,6 +1297,12 @@ export class SyncPlayClient {
   /** Arm the window's trailing flush. This is the library's ONLY owned timer. */
   private openSeekWindow(): void {
     this.seekWindowOpen = true;
+    // S-sp-031: record the window's due-close instant on the library's
+    // Date.now()-ms clock contract (Math.trunc matches the ping stamps).
+    // The setTimeout below is scheduled from the same instant, so the two
+    // agree by construction; the deadline is what the aging law can judge
+    // when a throttled/suspended clock fires the timer LATE.
+    this.seekWindowDeadlineMs = Math.trunc(this.now()) + this.seekThrottleMs;
     this.seekFlushTimer = setTimeout(() => {
       // CONSOLIDATED m17 (review asphp MINOR-5): browsers THROW from `send`
       // on a CLOSED socket, and this call sits on a bare timer — an escaped
@@ -1253,6 +1329,17 @@ export class SyncPlayClient {
    * Window boundary: flush the latest coalesced target as ONE trailing frame
    * and immediately re-arm (a continued hold is then rate-capped at one frame
    * per window); with nothing pending, close cleanly and own no timer.
+   *
+   * S-sp-031 (finding syncplay-038) adds the AGE law at this boundary: a
+   * pending target older than the window plus {@link SEEK_STALE_GRACE_MS}
+   * means the flush itself fired late — a background-tab clamp or a device
+   * suspend held the one owned timer while the viewer moved on. That intent
+   * is DROPPED, not shipped: the trailing frame's `server_time` would stamp
+   * honestly at flush time, but the SEEK TARGET is minutes stale and the
+   * room has outlived it — shipping is the ghost-seek the finding convicts.
+   * The drop closes the window without re-arming (the burst is over by
+   * definition — a still-held key would have re-merged and kept the target
+   * young); the next `sendSeek` is a fresh leading edge.
    */
   private closeSeekWindow(): void {
     this.seekWindowOpen = false;
@@ -1268,6 +1355,13 @@ export class SyncPlayClient {
       // stale intent rather than send it into nothing.
       return;
     }
+    // S-sp-031 age judgment, on the library's Date.now()-ms clock contract.
+    // A timer firing on schedule carries a target merged at most one window
+    // ago (latest-wins refreshes the stamp on every merge), so this arm
+    // convicts only a late flush, never a normal burst close.
+    if (Math.trunc(this.now()) - pending.stampedAtMs > this.seekThrottleMs + SEEK_STALE_GRACE_MS) {
+      return;
+    }
     this.dispatchSeek(pending.from, pending.to);
     // LW-046: the dispatch above runs consumer code. If a re-entrant sendSeek
     // already opened a fresh window, or the sink destroyed/left the client
@@ -1279,7 +1373,13 @@ export class SyncPlayClient {
     }
   }
 
-  /** Drop any coalesced intent and disarm the window (leave/disconnect). */
+  /**
+   * Drop any coalesced intent and disarm the window (leave/disconnect, and
+   * since S-sp-031 the supersession law in `handleGroupState`). Silent by
+   * design — same posture as the room-change cancel it already serves: a
+   * lawfully dropped local intent never became a wire frame, so there is no
+   * frame to report through `onFrameDropped`.
+   */
   private cancelSeekCoalescing(): void {
     this.pendingSeek = null;
     if (this.seekFlushTimer !== null) {
@@ -2522,6 +2622,32 @@ export class SyncPlayClient {
       created_at: SyncPlayClient.finiteOrUndefined(group.created_at),
       last_activity_at: SyncPlayClient.finiteOrUndefined(group.last_activity_at),
     });
+
+    // S-sp-031 (finding syncplay-038) SUPERSESSION law: an open window's
+    // pending seek is dropped when THIS accepted fold's position has reached
+    // or passed the pending target — the room is already where (or beyond)
+    // the burst wanted to go, so the trailing frame would be a ghost-seek
+    // dragging it back. Directional, so backward seeks are covered by the
+    // same crossing: the target supersedes the pending intent once the
+    // folded position is at-or-past `to` FROM THE DIRECTION OF `from`
+    // (forward seek: position >= to; backward seek: position <= to). Runs
+    // AFTER the store (the comparison is against the folded, clamped model,
+    // which is what every other consumer of playback_position sees) and
+    // BEFORE the roster diff / onState, so a consumer that seeks from inside
+    // its onState callback merges into a DEAD window — its next sendSeek is
+    // a fresh leading edge, not a silent late merge. A room-change fold
+    // above already cancelled, so surviving pending means a SAME-room
+    // refresh: the window otherwise keeps flushing (R-SYNCPLAY-03 pin for
+    // the not-past case stays green — position 0 vs pending to=7000).
+    const pending = this.pendingSeek;
+    if (pending !== null) {
+      const position = this.group.playback_position;
+      const superseded =
+        pending.to >= pending.from ? position >= pending.to : position <= pending.to;
+      if (superseded) {
+        this.cancelSeekCoalescing();
+      }
+    }
 
     // S-syncplay-25: the watermark follows every ADOPTED trusted stamp, in
     // BOTH directions — adopting a within-tolerance older stamp moves the

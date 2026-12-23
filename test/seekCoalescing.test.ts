@@ -31,6 +31,17 @@
  * collision: remote authoritative target vs pending local flush ordering,
  * ship count, and the no-stale-flush / no-wire-pollution laws.
  *
+ * S-sp-031 extension (finding syncplay-038): the pending seek now carries
+ * its merge stamp + the window's open deadline, and two DROP laws judge it:
+ * a `group_state` position at-or-past the pending target (from the target's
+ * direction) SUPERSEDES and silently cancels the window; a flush whose
+ * timer fired more than one window + 2000 ms of grace after the last merge
+ * is AGED OUT and dropped, not shipped. The blocks below pin both, their
+ * boundaries (>=/<= inclusive supersession, strictly-greater aging), the
+ * latest-wins merge stamping the fresh instant, the silence of both drops
+ * (no `onFrameDropped` — the frame never existed), and the untouched
+ * normal-window flushes the pre-existing suite already pins.
+ *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  */
 
@@ -447,5 +458,181 @@ describe('SyncPlayClient — remote seek landing mid coalescing window (phlix-sy
     expect(h.commands).toEqual([{ type: 'seek', position: 9000, serverTime: 1700000000000 }]);
     expect(sentSeeks(h.sent)).toHaveLength(0); // inbound traffic never ships outbound...
     expect(vi.getTimerCount()).toBe(0); // ...and never opens a window
+  });
+});
+
+// ── S-sp-031 (finding syncplay-038): the two trailing-drop laws.
+
+/**
+ * A SAME-room (`sp_abc`) GROUP_STATE refresh carrying `playback_position` —
+ * the fold the supersession law compares against. Shape mirrors the harness
+ * seed frame; no envelope timestamp, so the S-syncplay-25 replay guard stays
+ * out of these pins (absence is never evidence of staleness → adopt).
+ */
+function stateAt(position: number): RawMessage {
+  return {
+    type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
+    protocol_version: 1,
+    your_id: 'me',
+    group: {
+      group_id: 'sp_abc',
+      group_name: 'Movie Night',
+      member_count: 1,
+      host_id: 'me',
+      playback_position: position,
+      playback_state: 'playing',
+      members: [{ id: 'me', name: 'Tester', is_host: true, joined_at: 1 }],
+    },
+  };
+}
+
+describe('SyncPlayClient — pending seek superseded by group_state position (S-sp-031)', () => {
+  it('a forward pending seek is dropped when an accepted same-room state is AT the target (>= boundary)', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000); // leading — legitimately on the wire
+    h.client.sendSeek(0, 7000); // pending
+    h.client.handleIncoming(stateAt(7000));
+    // EAGER cancel: the timer is gone AT the fold, not at the boundary.
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10_000);
+    const seeks = sentSeeks(h.sent);
+    expect(seeks).toHaveLength(1); // only the leading frame ever shipped
+    expect(seeks[0].to_position).toBe(5000);
+  });
+
+  it('a forward pending seek is dropped when the state is PAST the target', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000);
+    h.client.sendSeek(0, 7000);
+    h.client.handleIncoming(stateAt(9000));
+    vi.advanceTimersByTime(10_000);
+    expect(sentSeeks(h.sent)).toHaveLength(1);
+  });
+
+  it('a backward pending seek is dropped when the state has come back at-or-past it (directional law)', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(10000, 3000); // leading
+    h.client.sendSeek(10000, 2000); // pending — backward target
+    h.client.handleIncoming(stateAt(2000));
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10_000);
+    const seeks = sentSeeks(h.sent);
+    expect(seeks).toHaveLength(1);
+    expect(seeks[0].to_position).toBe(3000);
+  });
+
+  it('a state still short of the target (either direction) does NOT supersede — the window flushes normally', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000);
+    h.client.sendSeek(0, 7000);
+    h.client.handleIncoming(stateAt(6999));
+    expect(vi.getTimerCount()).toBe(1); // window survives
+    vi.advanceTimersByTime(250);
+    const seeks = sentSeeks(h.sent);
+    expect(seeks).toHaveLength(2);
+    expect(seeks[1].to_position).toBe(7000);
+  });
+
+  it('the supersession drop is SILENT — no onFrameDropped fires (the frame never existed)', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000);
+    h.client.sendSeek(0, 7000);
+    h.client.handleIncoming(stateAt(7000));
+    vi.advanceTimersByTime(10_000);
+    expect(h.events.filter((e) => e.kind === 'drop')).toHaveLength(0);
+  });
+
+  it('after a supersession drop, the next sendSeek is a fresh LEADING edge (ships synchronously)', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000);
+    h.client.sendSeek(0, 7000);
+    h.client.handleIncoming(stateAt(7000));
+    h.client.sendSeek(7000, 12000);
+    const seeks = sentSeeks(h.sent);
+    expect(seeks).toHaveLength(2);
+    expect(seeks[1]).toMatchObject({ from_position: 7000, to_position: 12000 });
+    // Its own window owns the one timer; nothing stale survives in it.
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(250);
+    expect(sentSeeks(h.sent)).toHaveLength(2); // empty window closes silently
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('SyncPlayClient — aged-out trailing flush is dropped, not shipped (S-sp-031)', () => {
+  it('a flush arriving after a clock jump past window+grace ships NOTHING and re-arms nothing', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000); // leading at t=1000
+    h.client.sendSeek(0, 7000); // pending, merged at t=1000
+    // Device suspend / background-tab clamp: the wall clock runs minutes
+    // while the one owned timer sits frozen, then finally fires.
+    h.clock.set(300_000);
+    vi.advanceTimersByTime(250);
+    expect(sentSeeks(h.sent)).toHaveLength(1); // the ghost-seek never shipped
+    expect(vi.getTimerCount()).toBe(0); // dropped burst does NOT re-arm
+    expect(h.events.filter((e) => e.kind === 'drop')).toHaveLength(0); // silent
+    // And the instance stays lawful: a fresh intent is a normal leading edge.
+    h.client.sendSeek(300_000, 305_000);
+    expect(sentSeeks(h.sent)).toHaveLength(2);
+  });
+
+  it('boundary is strictly-greater: exactly window+grace of lateness still flushes with honest freshness', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000); // leading at t=1000
+    h.client.sendSeek(0, 7000); // pending at t=1000
+    // Age at flush = 250 + 2000 = 2250 — the tolerance edge, NOT past it.
+    h.clock.set(1000 + 2250);
+    vi.advanceTimersByTime(250);
+    const seeks = sentSeeks(h.sent);
+    expect(seeks).toHaveLength(2);
+    expect(seeks[1]).toMatchObject({ to_position: 7000, server_time: 3250 });
+  });
+
+  it('one ms past the grace edge is convicted', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000);
+    h.client.sendSeek(0, 7000);
+    h.clock.set(1000 + 2251);
+    vi.advanceTimersByTime(250);
+    expect(sentSeeks(h.sent)).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('latest-wins merge restamps the age — a long burst whose LAST merge is young flushes normally', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000); // leading at t=1000
+    vi.advanceTimersByTime(200); // window still open
+    h.clock.set(30_000); // (e.g. a slow key repeat after a short clamp)
+    h.client.sendSeek(0, 7000); // merged — stamp 30000, deadline unchanged
+    vi.advanceTimersByTime(50); // boundary fires on its ORIGINAL schedule
+    const seeks = sentSeeks(h.sent);
+    expect(seeks).toHaveLength(2);
+    expect(seeks[1]).toMatchObject({ to_position: 7000, server_time: 30000 });
+  });
+
+  it('an aged-out drop also clears the supersession comparator (nothing pending survives the flush)', () => {
+    const h = makeHarness(250);
+    h.client.sendSeek(0, 5000);
+    h.client.sendSeek(0, 7000);
+    h.clock.set(300_000);
+    vi.advanceTimersByTime(250);
+    // A late-arriving state that would NOT have superseded (still short of
+    // 7000) must find no pending target — and must not resurrect one.
+    h.client.handleIncoming(stateAt(6999));
+    vi.advanceTimersByTime(10_000);
+    expect(sentSeeks(h.sent)).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('off-mode (seekThrottleMs: 0) has no pending target for either law to convict', () => {
+    const h = makeHarness(0);
+    h.client.sendSeek(0, 5000);
+    h.client.sendSeek(0, 7000);
+    h.clock.set(300_000); // aging cannot apply — nothing is ever pending
+    h.client.handleIncoming(stateAt(7000)); // supersession cannot apply either
+    expect(sentSeeks(h.sent)).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10_000);
+    expect(sentSeeks(h.sent)).toHaveLength(2);
   });
 });

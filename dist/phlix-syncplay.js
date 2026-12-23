@@ -273,10 +273,10 @@ function w(e) {
 	} };
 }
 // src/client.ts
-var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
+var T = 250, E = 2e3, D = 2e3, O = 4e12, k = 4e12, A = .5, j = 2, M = class t {
 	constructor(e) {
 		var n;
-		c(this, "send", void 0), c(this, "now", void 0), c(this, "memberId", void 0), c(this, "memberName", void 0), c(this, "options", void 0), c(this, "timeSync", void 0), c(this, "seekThrottleMs", void 0), c(this, "seekWindowOpen", !1), c(this, "pendingSeek", null), c(this, "seekFlushTimer", null), c(this, "group", null), c(this, "stateFoldStamp", null), c(this, "intendsMembership", !0), c(this, "destroyed", !1), c(this, "lastPingSendTime", null), c(this, "connectionEpoch", 0), c(this, "pingEpoch", 0), c(this, "consecutiveSyncRejections", 0), this.options = e, this.send = e.send, this.now = e.now, this.memberId = e.memberId, this.memberName = (n = e.memberName) == null ? "Host" : n, this.timeSync = new x(e.now), this.seekThrottleMs = t.parseSeekThrottleMs(e.seekThrottleMs);
+		c(this, "send", void 0), c(this, "now", void 0), c(this, "memberId", void 0), c(this, "memberName", void 0), c(this, "options", void 0), c(this, "timeSync", void 0), c(this, "seekThrottleMs", void 0), c(this, "seekWindowOpen", !1), c(this, "pendingSeek", null), c(this, "seekFlushTimer", null), c(this, "seekWindowDeadlineMs", 0), c(this, "group", null), c(this, "stateFoldStamp", null), c(this, "intendsMembership", !0), c(this, "destroyed", !1), c(this, "lastPingSendTime", null), c(this, "connectionEpoch", 0), c(this, "pingEpoch", 0), c(this, "consecutiveSyncRejections", 0), this.options = e, this.send = e.send, this.now = e.now, this.memberId = e.memberId, this.memberName = (n = e.memberName) == null ? "Host" : n, this.timeSync = new x(e.now), this.seekThrottleMs = t.parseSeekThrottleMs(e.seekThrottleMs);
 	}
 	static parseSeekThrottleMs(e) {
 		if (e === void 0) return T;
@@ -360,7 +360,9 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 	sendSeek(e, n) {
 		return t.assertPosition("fromPosition", e), t.assertPosition("toPosition", n), this.group === null ? !1 : this.seekWindowOpen ? (this.pendingSeek = {
 			from: e,
-			to: n
+			to: n,
+			stampedAtMs: Math.trunc(this.now()),
+			windowDeadlineMs: this.seekWindowDeadlineMs
 		}, !0) : (this.dispatchSeek(e, n), this.seekThrottleMs > 0 && !this.seekWindowOpen && this.openSeekWindow(), !0);
 	}
 	seekTo(e) {
@@ -377,7 +379,7 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {}));
 	}
 	openSeekWindow() {
-		this.seekWindowOpen = !0, this.seekFlushTimer = setTimeout(() => {
+		this.seekWindowOpen = !0, this.seekWindowDeadlineMs = Math.trunc(this.now()) + this.seekThrottleMs, this.seekFlushTimer = setTimeout(() => {
 			try {
 				this.closeSeekWindow();
 			} catch (n) {
@@ -391,7 +393,7 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 	closeSeekWindow() {
 		this.seekWindowOpen = !1, this.seekFlushTimer = null;
 		let e = this.pendingSeek;
-		e !== null && (this.pendingSeek = null, this.group !== null && (this.dispatchSeek(e.from, e.to), !this.destroyed && this.group !== null && this.seekThrottleMs > 0 && !this.seekWindowOpen && this.openSeekWindow()));
+		e !== null && (this.pendingSeek = null, this.group !== null && (Math.trunc(this.now()) - e.stampedAtMs > this.seekThrottleMs + E || (this.dispatchSeek(e.from, e.to), !this.destroyed && this.group !== null && this.seekThrottleMs > 0 && !this.seekWindowOpen && this.openSeekWindow())));
 	}
 	cancelSeekCoalescing() {
 		this.pendingSeek = null, this.seekFlushTimer !== null && (clearTimeout(this.seekFlushTimer), this.seekFlushTimer = null), this.seekWindowOpen = !1;
@@ -584,7 +586,7 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 		return e < 1e12 ? e * 1e3 : e;
 	}
 	static saneServerStamp(e) {
-		if (!(typeof e != "number" || !Number.isFinite(e) || e < 1e3)) return e >= 1e12 && e < D || e >= 1e9 && e < 4e9 ? t.serverTimeToMs(e) : void 0;
+		if (!(typeof e != "number" || !Number.isFinite(e) || e < 1e3)) return e >= 1e12 && e < O || e >= 1e9 && e < 4e9 ? t.serverTimeToMs(e) : void 0;
 	}
 	static serverTimeOrNow(e, n) {
 		var r;
@@ -682,14 +684,14 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 			return;
 		}
 		let m = s.group_id, h = t.strOrNull(s.host_id), g = t.saneServerStamp(e.timestamp);
-		if (g !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === m && this.stateFoldStamp.stampMs - g > E) {
+		if (g !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === m && this.stateFoldStamp.stampMs - g > D) {
 			var _, v;
 			(_ = (v = this.options).onFrameDropped) == null || _.call(v, "malformed", e);
 			return;
 		}
 		this.group !== null && this.group.group_id !== m && this.cancelSeekCoalescing();
 		let y = this.group, b = t.normalizeMembers(s.members, h), x = t.nonnegOrNull(s.current_media_duration);
-		if (this.group = t.freezeGroup({
+		this.group = t.freezeGroup({
 			group_id: m,
 			group_name: t.strOr(s.group_name, ""),
 			members: b,
@@ -702,24 +704,30 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 			queue: t.normalizeQueue(s.queue),
 			created_at: t.finiteOrUndefined(s.created_at),
 			last_activity_at: t.finiteOrUndefined(s.last_activity_at)
-		}), g === void 0 ? this.stateFoldStamp !== null && this.stateFoldStamp.groupId !== m && (this.stateFoldStamp = null) : this.stateFoldStamp = {
+		});
+		let S = this.pendingSeek;
+		if (S !== null) {
+			let e = this.group.playback_position;
+			(S.to >= S.from ? e >= S.to : e <= S.to) && this.cancelSeekCoalescing();
+		}
+		if (g === void 0 ? this.stateFoldStamp !== null && this.stateFoldStamp.groupId !== m && (this.stateFoldStamp = null) : this.stateFoldStamp = {
 			groupId: m,
 			stampMs: g
 		}, y !== null && y.group_id === m) {
 			let e = new Set(b.map((e) => e.id));
 			for (let t of y.members) if (!e.has(t.id)) {
-				var S, C;
-				(S = (C = this.options).onMemberLeft) == null || S.call(C, {
+				var C, w;
+				(C = (w = this.options).onMemberLeft) == null || C.call(w, {
 					id: t.id,
 					name: t.name
 				});
 			}
 		}
 		(n = (r = this.options).onState) == null || n.call(r, this.group, typeof o.your_id == "string" ? o.your_id : void 0);
-		let w = o.your_id;
-		if (typeof w == "string" && w !== this.memberId) {
-			var T, D;
-			(T = (D = this.options).onIdentityMismatch) == null || T.call(D, w, this.memberId);
+		let T = o.your_id;
+		if (typeof T == "string" && T !== this.memberId) {
+			var E, O;
+			(E = (O = this.options).onIdentityMismatch) == null || E.call(O, T, this.memberId);
 		}
 	}
 	handlePlayback(e, n) {
@@ -895,7 +903,7 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 		if (typeof r.member_id != "string" || typeof r.group_id != "string" || !(typeof r.server_time == "number" && Number.isFinite(r.server_time)) || !(typeof r.offset_ms == "number" && Number.isFinite(r.offset_ms)) || !(typeof r.latency_ms == "number" && Number.isFinite(r.latency_ms)) || !(typeof r.drift_rate == "number" && Number.isFinite(r.drift_rate)) || typeof r.is_stable != "boolean") {
 			var i, a;
 			(i = (a = this.options).onFrameDropped) == null || i.call(a, "malformed", e);
-		} else if (Math.abs(r.offset_ms) > O || r.latency_ms < 0 || r.latency_ms > 1e3 || r.drift_rate < k || r.drift_rate > A) {
+		} else if (Math.abs(r.offset_ms) > k || r.latency_ms < 0 || r.latency_ms > 1e3 || r.drift_rate < A || r.drift_rate > j) {
 			var o, s;
 			(o = (s = this.options).onFrameDropped) == null || o.call(s, "malformed", e);
 		} else (t = (n = this.options).onTimeSync) == null || t.call(n, {
@@ -930,6 +938,6 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 		this.send(d(e, t, this.now));
 	}
 };
-export { n as ALL_MESSAGE_TYPES, i as ALL_SYNCPLAY_ERROR_CODES, v as DRIFT_CORRECTION_FACTOR, b as DRIFT_RATE_MAX, y as DRIFT_RATE_MIN, g as MAX_ACCEPTABLE_RTT, h as OFFSET_SAMPLE_COUNT, S as PING_INTERVAL_MS, t as PROTOCOL_VERSION, _ as STABILITY_VARIANCE_THRESHOLD, e as SYNCPLAY_MESSAGE_TYPES, j as SyncPlayClient, x as TimeSync, f as decodeMessage, d as encodeMessage, p as isCanonicalFrame, a as isSyncPlayErrorCode, r as isValidMessageType, m as serializeMessage, w as startPinger, C as timePingAllowed };
+export { n as ALL_MESSAGE_TYPES, i as ALL_SYNCPLAY_ERROR_CODES, v as DRIFT_CORRECTION_FACTOR, b as DRIFT_RATE_MAX, y as DRIFT_RATE_MIN, g as MAX_ACCEPTABLE_RTT, h as OFFSET_SAMPLE_COUNT, S as PING_INTERVAL_MS, t as PROTOCOL_VERSION, _ as STABILITY_VARIANCE_THRESHOLD, e as SYNCPLAY_MESSAGE_TYPES, M as SyncPlayClient, x as TimeSync, f as decodeMessage, d as encodeMessage, p as isCanonicalFrame, a as isSyncPlayErrorCode, r as isValidMessageType, m as serializeMessage, w as startPinger, C as timePingAllowed };
 
 //# sourceMappingURL=phlix-syncplay.js.map

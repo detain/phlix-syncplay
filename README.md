@@ -275,11 +275,20 @@ per-intent, not per-key-event.** How that is met per sender:
   (single-press UX is byte-identical to the raw path, so every existing call
   pattern keeps working), repeats inside the window merge **latest-wins**
   (an intermediate seek target is meaningless — only the last position
-  matters), and the last position always reaches the wire within one window
-  of release. A held remote costs the group at most 4 seek frames/s instead of
+  matters), and the last position reaches the wire within one window of
+  release **unless a drop law cancels it** (S-sp-031): an accepted
+  `group_state` whose position has reached or passed the pending target
+  supersedes it (the room is already there — the flush would drag it back),
+  and a flush that fires more than one window plus 2 s of timer grace after
+  the last merge is dropped as stale (a background-tab clamp or device
+  suspend that held the flush until the viewer moved on is exactly the
+  ghost-seek this kills). Both drops are silent — no `onFrameDropped` fires,
+  because no frame ever existed to drop; the next key press is a fresh
+  leading edge. A held remote costs the group at most 4 seek frames/s instead of
   10–30 full player seeks. Escape hatch: `seekThrottleMs: 0` restores raw
   per-call dispatch — the seek coalescer is this library's ONLY owned timer,
-  and off-mode owns none. `leaveGroup()` / `onDisconnect()` cancel a
+  and off-mode owns none (and never coalesces, so neither drop law has a
+  pending target to convict). `leaveGroup()` / `onDisconnect()` cancel a
   not-yet-flushed trailing seek: you never seek a group you just left.
 - **`sendPlay` / `sendPause` — per-intent, consumer-side.** Dispatch stays
   synchronous and un-shaped: each is a state EDGE and latest-wins merging
