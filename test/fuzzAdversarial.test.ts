@@ -170,7 +170,13 @@ function validFrameFor(type: string, rng: Rng): Record<string, unknown> {
     case SYNCPLAY_MESSAGE_TYPES.TIME_PONG:
       return { type };
     case SYNCPLAY_MESSAGE_TYPES.TIME_SYNC:
-      return { type, member_id: 'other1', group_id: 'sp_1', server_time: 1.7e9, offset_ms: 12, latency_ms: 40, drift_rate: 0.1, is_stable: true };
+      // S-sp-033 fixture rotation (disclosed): the base row is the "valid
+      // frame" fixture, so it must now satisfy the advisory DOMAIN gate too —
+      // `drift_rate: 0.1` was always finite but has no honest producer (the
+      // server's factor is ≈1.0 and `time-sync.ts` clamps every computed rate
+      // into [DRIFT_RATE_MIN, DRIFT_RATE_MAX]). 1.0002 is the value copied
+      // from the live-producer fixtures in client.test.ts / messages.test.ts.
+      return { type, member_id: 'other1', group_id: 'sp_1', server_time: 1.7e9, offset_ms: 12, latency_ms: 40, drift_rate: 1.0002, is_stable: true };
     case SYNCPLAY_MESSAGE_TYPES.ERROR:
       return { type, error_code: 'B001', message: 'boom', details: { k: 1 } };
     case SYNCPLAY_MESSAGE_TYPES.INFO:

@@ -1116,6 +1116,42 @@ export declare class SyncPlayClient {
      */
     private static serverTimeOrNow;
     /**
+     * The one real-clock-era predicate for a pong round: `t1` carries a wall
+     * stamp inside either trusted window of {@link saneServerStamp} (epoch-ms
+     * `>= 1e12`, or epoch-seconds `[1e9, 4e9)`). Synthetic-era rounds
+     * (`t1 < 1e9` — the ratified LW-049 fall-through territory, and every
+     * integer-ms test clock in the estate) keep the legacy finite-only behavior
+     * bit-identically; BOTH pong hardenings that police a magnitude
+     * ({@link pongServerTimeOrReject} on t2, {@link pongFallbackRoundOk} on the
+     * round window) gate on this single predicate so they can never disagree
+     * about which rounds they own.
+     */
+    private static pongRoundIsRealClock;
+    /**
+     * phlix-syncplay-050 cure (S-sp-033): the NO-ECHO fallback arm pairs the
+     * frame's `server_time` with OUR recorded send time — after the aging escape
+     * in {@link pingTime} released a slot, that send time belongs to a NEWER
+     * round than an old pong still in flight, so the pairing is a guess. The
+     * guess is cheap to prove wrong: a pong answering THIS round carries a
+     * server stamp inside the round window `t1..t4` (this arm exists for
+     * same-clock pre-echo carriers — this library's own callers — where t2 is
+     * literally bounded by its own round), while a straggler from a released
+     * slot lands BEFORE `t1` by roughly the slot's age and seeds
+     * `offset ≈ -(slot-age)` — tens of seconds negative. The estimator cannot
+     * catch it: with `t3 == t2` the RTT bound reduces to `t4 - t1` and never
+     * contains t2, and `isStable()` gates variance, not magnitude. Refusing the
+     * out-of-window stamp is therefore the only guard on this arm.
+     *
+     * Scope is deliberate: the ECHO arm is exempt, because a matching echo is
+     * identity-proved to this round and its out-of-window t2 is the honest clock
+     * skew this estimator exists to measure (the live `:8097`/`:8804` servers
+     * always echo — SPEC §5 — so healthy paths are untouched). Refusal happens
+     * BEFORE the single-flight slot is consumed, mirroring the echo-mismatch law
+     * at the head of {@link handleTimePong}: a frame convicted of belonging to
+     * another round must not cancel the live round whose pong may still arrive.
+     */
+    private static pongFallbackRoundOk;
+    /**
      * phlix-syncplay-028 cure: the `time_pong` t2 gate was FINITE-only, so a
      * plausible-looking-but-absurd wall stamp (the report's epoch-SECONDS
      * 1.77e9 into an epoch-ms round, or a 9e11 uptime) was believed raw. With

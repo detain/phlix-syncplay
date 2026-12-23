@@ -4150,3 +4150,152 @@ describe('SyncPlayClient × startPinger — the seam drives the real ping loop (
     expect(sched.arms).toHaveLength(3); // synchronous round + one re-arm per live tick, none after stop
   });
 });
+
+describe('S-sp-033 — time_sync advisory magnitude band and no-echo pong round-window band (syncplay-046 / syncplay-050)', () => {
+  // syncplay-046: the advisory reply's three estimator magnitudes ride the
+  // nudge path's clamp-then-forward domain law — absurd finite values (1e18)
+  // have no honest producer (SPEC §4.5: the live `:8097` answer is the
+  // never-fed constants 0 / 0 / 1.0 / false) and now refuse the frame whole,
+  // exactly like the existing shape-mismatch drops.
+  const advisoryFrame = (over: Record<string, unknown>): RawMessage => ({
+    type: SYNCPLAY_MESSAGE_TYPES.TIME_SYNC,
+    protocol_version: 1,
+    member_id: 'user-1',
+    group_id: 'group-1',
+    server_time: 1761900000,
+    offset_ms: 42,
+    latency_ms: 7,
+    drift_rate: 1.0002,
+    is_stable: true,
+    ...over,
+  });
+
+  const advisoryHarness = () => {
+    const states: TimeSyncState[] = [];
+    const dropped: Array<{ reason: string; frame: unknown }> = [];
+    const client = new SyncPlayClient({
+      send: () => {},
+      now: () => 1000,
+      memberId: 'me',
+      onTimeSync: (s) => states.push(s),
+      onFrameDropped: (reason, frame) => dropped.push({ reason, frame }),
+    });
+    return { client, states, dropped };
+  };
+
+  it.each(
+    [
+      // The finding's own absurd magnitude.
+      ['offset_ms', 1e18],
+      ['offset_ms', -1e18],
+      // One ms past the honest ceiling: the difference of two LW-050-trusted
+      // wall stamps cannot reach it, so it has no honest producer.
+      ['offset_ms', 4_000_000_000_001],
+      ['latency_ms', 1e18],
+      ['latency_ms', -1],
+      // One-way latency is a mean of `rtt / 2` over samples the estimator
+      // admitted with rtt <= MAX_ACCEPTABLE_RTT, so 1001 is already impossible.
+      ['latency_ms', 1001],
+      ['drift_rate', 1e18],
+      ['drift_rate', 0.5],
+      ['drift_rate', 1.5],
+    ] as Array<[string, number]>,
+  )('refuses a time_sync advisory whose %s is out of band (%p)', (field, value) => {
+    const h = advisoryHarness();
+    h.client.handleIncoming(advisoryFrame({ [field]: value }));
+    expect(h.states).toHaveLength(0);
+    expect(h.dropped).toHaveLength(1);
+    expect(h.dropped[0].reason).toBe('malformed');
+  });
+
+  it('forwards the honest producer bytes, the band edges and a real clock skew bit-identically', () => {
+    const h = advisoryHarness();
+    h.client.handleIncoming(advisoryFrame({}));
+    h.client.handleIncoming(advisoryFrame({ offset_ms: 4e12, latency_ms: 0, drift_rate: 0.99 }));
+    h.client.handleIncoming(advisoryFrame({ offset_ms: -4e12, latency_ms: 1000, drift_rate: 1.01 }));
+    // A device frozen at the epoch talking to a 2026 server is an honest
+    // ~1.76e12 ms skew, NOT garbage — the band must not police real skew.
+    h.client.handleIncoming(advisoryFrame({ offset_ms: -1_761_900_000_000 }));
+    expect(h.dropped).toHaveLength(0);
+    expect(h.states).toHaveLength(4);
+    expect(h.states[0]).toEqual({
+      memberId: 'user-1',
+      groupId: 'group-1',
+      serverTimeSec: 1761900000,
+      offsetMs: 42,
+      latencyMs: 7,
+      driftRate: 1.0002,
+      isStable: true,
+    });
+    expect(h.states[3].offsetMs).toBe(-1_761_900_000_000);
+  });
+
+  // syncplay-050: a no-echo (or corrupt-echo) pong is attributable to the
+  // current round only by the slot — after the aging escape handed the slot
+  // to a fresh ping, an OLD same-generation pong paired its stale t2 with
+  // the NEW send time and seeded a tens-of-seconds negative offset. On
+  // real-clock rounds the fallback arm now requires t2 ∈ [t1, t4] before
+  // addSample; the refusal leaves the live round's slot untouched and rides
+  // the LW-043 counted-rejection observability.
+  it('refuses a same-generation no-echo straggler instead of pairing its old t2 with the fresh send time', () => {
+    const h = makeHarness();
+    h.clock.set(1_761_900_000_000);
+    h.client.pingTime(); // round #1 takes the slot
+    h.clock.set(1_761_900_005_000);
+    h.client.pingTime(); // aging escape (> MAX_ACCEPTABLE_RTT): round #2 owns the slot
+    h.clock.set(1_761_900_005_010);
+    // Round #1's pong finally lands on a no-echo carrier — its server stamp
+    // sits 2.5 s BEFORE the current send time.
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG,
+      protocol_version: 1,
+      server_time: 1_761_900_002_500,
+    });
+    const priv = h.client as unknown as { lastPingSendTime: number | null };
+    expect(h.client.getTimeSync().getSampleCount()).toBe(0); // pre-fix: 1, θ ≈ -2505
+    expect(h.syncs).toHaveLength(0);
+    expect(h.degraded).toEqual([1]); // refused + logged, not silently sampled
+    expect(priv.lastPingSendTime).toBe(1_761_900_005_000); // live round's slot UNTOUCHED
+    // The current round's real (echoed, in-window) pong still lands afterwards.
+    h.clock.set(1_761_900_005_020);
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG,
+      protocol_version: 1,
+      client_time: 1_761_900_005_000,
+      server_time: 1_761_900_005_010,
+    });
+    expect(h.client.getTimeSync().getSampleCount()).toBe(1);
+    expect(h.syncs).toHaveLength(1);
+    expect(h.syncs[0].offset).toBe(0);
+  });
+
+  it('refuses the corrupt-echo twin of the straggler (a 1e999 echo reads as absent)', () => {
+    const h = makeHarness();
+    h.clock.set(1_761_900_000_000);
+    h.client.pingTime();
+    h.clock.set(1_761_900_005_000);
+    h.client.pingTime();
+    h.clock.set(1_761_900_005_010);
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG,
+      protocol_version: 1,
+      client_time: Number.POSITIVE_INFINITY, // JSON `1e999` — M-SYNCPLAY-19 corrupt echo
+      server_time: 1_761_900_002_500,
+    });
+    expect(h.client.getTimeSync().getSampleCount()).toBe(0);
+    expect(h.degraded).toEqual([1]);
+  });
+
+  it('keeps the synthetic-era legacy no-echo shape bit-identical (no band on test clocks)', () => {
+    const h = makeHarness();
+    h.clock.set(2000);
+    h.client.pingTime();
+    h.clock.set(2001);
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.TIME_PONG,
+      protocol_version: 1,
+      server_time: 2100, // t2 > t4: accepted on synthetic-era rounds, as always
+    });
+    expect(h.client.getTimeSync().getOffset()).toBe(100);
+  });
+});

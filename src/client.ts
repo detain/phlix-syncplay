@@ -58,7 +58,13 @@ import {
   type TypingPayload,
   type UnknownFrame,
 } from './messages';
-import { TimeSync, timePingAllowed } from './time-sync';
+import {
+  DRIFT_RATE_MAX,
+  DRIFT_RATE_MIN,
+  MAX_ACCEPTABLE_RTT,
+  TimeSync,
+  timePingAllowed,
+} from './time-sync';
 
 /** A play/pause/seek command surfaced to the consumer for local application. */
 export interface PlaybackCommand {
@@ -567,6 +573,18 @@ const DEFAULT_SEEK_THROTTLE_MS = 250;
  * clock step moves the guard with the clock instead of freezing the room.
  */
 const STATE_STAMP_CLOCK_STEP_TOLERANCE_MS = 2000;
+
+/**
+ * phlix-syncplay-046 (S-sp-033): magnitude ceiling for the `time_sync`
+ * advisory's `offset_ms`. FINITE is not DOMAIN — the law the nudge numerics
+ * learned in CONSOLIDATED m2 — and this field is the difference of two wall
+ * stamps the estate trusts (`SyncPlayClient.saneServerStamp`: epoch-ms since
+ * 2001, epoch-seconds until 2096), so an honest skew — even a device frozen at
+ * the epoch talking to a 2026 server, ~1.76e12 ms — lands far inside 4e12,
+ * while the report's `1e18` has no producer on either carrier. Deliberately
+ * absolute, not estimate-relative, same discipline as the stamp windows.
+ */
+const TIME_SYNC_OFFSET_CEILING_MS = 4e12;
 
 export class SyncPlayClient {
   private readonly send: (_message: RawMessage) => void;
@@ -1698,6 +1716,21 @@ export class SyncPlayClient {
     // Prefer the matched echo; otherwise fall back to our recorded send time
     // (the pre-echo shape this library's own callers may emit).
     const t1 = echoed ?? outstanding;
+
+    // phlix-syncplay-050 (S-sp-033): a no-echo / corrupt-echo pong whose server
+    // stamp falls OUTSIDE the round window it claims to answer is not that
+    // round's answer — refuse and COUNT it (LW-043 observability) with the live
+    // round's slot UNTOUCHED, the same law the echo-mismatch arm above applies
+    // to a straggler it can identify by its echo. This gate is PURE (it only
+    // reads the frame) and it defers every frame it cannot convict — including
+    // absent / non-finite / implausible t2 — to the untouched t2 arm below, so
+    // M-SYNCPLAY-13's release-before-the-t2-gate ordering stands verbatim.
+    if (echoed === null && !SyncPlayClient.pongFallbackRoundOk(t1, pong.server_time, t4)) {
+      this.consecutiveSyncRejections += 1;
+      this.options.onSyncDegraded?.(this.consecutiveSyncRejections);
+      return;
+    }
+
     // M-SYNCPLAY-13: the round is consumed the moment its pong matched, so the
     // single-flight slot releases HERE — before the t2 gate below. A pong that
     // answers our ping but omits `server_time` still completes the round trip;
@@ -1939,6 +1972,65 @@ export class SyncPlayClient {
   }
 
   /**
+   * The one real-clock-era predicate for a pong round: `t1` carries a wall
+   * stamp inside either trusted window of {@link saneServerStamp} (epoch-ms
+   * `>= 1e12`, or epoch-seconds `[1e9, 4e9)`). Synthetic-era rounds
+   * (`t1 < 1e9` — the ratified LW-049 fall-through territory, and every
+   * integer-ms test clock in the estate) keep the legacy finite-only behavior
+   * bit-identically; BOTH pong hardenings that police a magnitude
+   * ({@link pongServerTimeOrReject} on t2, {@link pongFallbackRoundOk} on the
+   * round window) gate on this single predicate so they can never disagree
+   * about which rounds they own.
+   */
+  private static pongRoundIsRealClock(t1: number): boolean {
+    return t1 >= 1e12 || (t1 >= 1e9 && t1 < 4e9);
+  }
+
+  /**
+   * phlix-syncplay-050 cure (S-sp-033): the NO-ECHO fallback arm pairs the
+   * frame's `server_time` with OUR recorded send time — after the aging escape
+   * in {@link pingTime} released a slot, that send time belongs to a NEWER
+   * round than an old pong still in flight, so the pairing is a guess. The
+   * guess is cheap to prove wrong: a pong answering THIS round carries a
+   * server stamp inside the round window `t1..t4` (this arm exists for
+   * same-clock pre-echo carriers — this library's own callers — where t2 is
+   * literally bounded by its own round), while a straggler from a released
+   * slot lands BEFORE `t1` by roughly the slot's age and seeds
+   * `offset ≈ -(slot-age)` — tens of seconds negative. The estimator cannot
+   * catch it: with `t3 == t2` the RTT bound reduces to `t4 - t1` and never
+   * contains t2, and `isStable()` gates variance, not magnitude. Refusing the
+   * out-of-window stamp is therefore the only guard on this arm.
+   *
+   * Scope is deliberate: the ECHO arm is exempt, because a matching echo is
+   * identity-proved to this round and its out-of-window t2 is the honest clock
+   * skew this estimator exists to measure (the live `:8097`/`:8804` servers
+   * always echo — SPEC §5 — so healthy paths are untouched). Refusal happens
+   * BEFORE the single-flight slot is consumed, mirroring the echo-mismatch law
+   * at the head of {@link handleTimePong}: a frame convicted of belonging to
+   * another round must not cancel the live round whose pong may still arrive.
+   */
+  private static pongFallbackRoundOk(t1: number, raw: unknown, t4: number): boolean {
+    // Synthetic-era round: the legacy finite-only path owns it whole.
+    if (!SyncPlayClient.pongRoundIsRealClock(t1)) {
+      return true;
+    }
+    // Absent / non-numeric / non-finite t2 is NOT this gate's question — the
+    // untouched t2 arm below owns it (and its counted rejection), so defer.
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+      return true;
+    }
+    // Decode through the SAME arm the sample will use (028's seconds-vs-ms
+    // promotion), so the band never convicts a scale the estimator is about to
+    // normalize. A magnitude the 028 gate already refuses likewise defers — it
+    // dies counted below, not twice here.
+    const decoded = SyncPlayClient.pongServerTimeOrReject(t1, raw);
+    if (decoded === null) {
+      return true;
+    }
+    return decoded >= t1 && decoded <= t4;
+  }
+
+  /**
    * phlix-syncplay-028 cure: the `time_pong` t2 gate was FINITE-only, so a
    * plausible-looking-but-absurd wall stamp (the report's epoch-SECONDS
    * 1.77e9 into an epoch-ms round, or a 9e11 uptime) was believed raw. With
@@ -1954,7 +2046,7 @@ export class SyncPlayClient {
    * in the estate) keep the legacy finite-only behavior bit-identically.
    */
   private static pongServerTimeOrReject(t1: number, raw: number): number | null {
-    if (t1 >= 1e12 || (t1 >= 1e9 && t1 < 4e9)) {
+    if (SyncPlayClient.pongRoundIsRealClock(t1)) {
       const decoded = SyncPlayClient.serverTimeOrNow(raw, () => Number.NaN);
       return Number.isNaN(decoded) ? null : decoded;
     }
@@ -2738,6 +2830,32 @@ export class SyncPlayClient {
       !(typeof payload.latency_ms === 'number' && Number.isFinite(payload.latency_ms)) ||
       !(typeof payload.drift_rate === 'number' && Number.isFinite(payload.drift_rate)) ||
       typeof payload.is_stable !== 'boolean'
+    ) {
+      this.options.onFrameDropped?.('malformed', msg);
+      return;
+    }
+    // phlix-syncplay-046 (S-sp-033): the shape gate above proves FINITE; this
+    // one proves DOMAIN — the same clamp-then-forward law the nudge numerics
+    // carry (CONSOLIDATED m2: "`FINITE` is not `DOMAIN`"). The bands are the
+    // estate's OWN honest-producer bounds, not invented ones: `latency_ms` is
+    // a mean of `rtt / 2` over samples the estimator admitted under
+    // `MAX_ACCEPTABLE_RTT`, `drift_rate` is the multiplicative factor
+    // `time-sync.ts` clamps every computed rate into
+    // `[DRIFT_RATE_MIN, DRIFT_RATE_MAX]`, and `offset_ms` is a difference of
+    // two window-trusted wall stamps. Out-of-band values (the report's `1e18`)
+    // have NO honest producer — and SPEC §4.5 records that the live `:8097`
+    // answer is the never-fed constants 0 / 0 / 1.0 / false, so nothing on a
+    // real connection is convicted by this gate. The advisory snapshot is
+    // "only meaningful whole" (the law this handler already states above), so
+    // an out-of-domain magnitude refuses the FRAME through the existing
+    // `'malformed'` drop arm rather than forwarding a partial row the
+    // `TimeSyncState` model types as real ms.
+    if (
+      Math.abs(payload.offset_ms) > TIME_SYNC_OFFSET_CEILING_MS ||
+      payload.latency_ms < 0 ||
+      payload.latency_ms > MAX_ACCEPTABLE_RTT ||
+      payload.drift_rate < DRIFT_RATE_MIN ||
+      payload.drift_rate > DRIFT_RATE_MAX
     ) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
