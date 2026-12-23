@@ -139,6 +139,7 @@ var p = 5, m = 1e3, h = 50, g = .1, _ = .99, v = 1.01, y = class {
 		o(this, "samples", []), o(this, "driftRate", 1), o(this, "now", void 0), o(this, "samplesVersion", 0), o(this, "cacheVersion", -1), o(this, "cachedOffset", 0), o(this, "cachedLatency", 0), o(this, "cachedIsStable", !1), this.now = e;
 	}
 	addSample(e, t, n, r) {
+		if (!Number.isFinite(e) || !Number.isFinite(t) || !Number.isFinite(n) || !Number.isFinite(r)) return !1;
 		let i = r - e - (n - t);
 		if (i < 0 || i > 1e3) return !1;
 		let a = i / 2, o = t - e - Math.trunc(a);

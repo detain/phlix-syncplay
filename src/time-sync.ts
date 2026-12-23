@@ -154,8 +154,8 @@ export class TimeSync {
    * @param serverResp    t3 — server response time (ms); pass t2 when the
    *                      server pong carries no separate response timestamp.
    * @param clientReceive t4 — client receive time (ms)
-   * @returns true if the sample was accepted, false if rejected (rtt < 0 or
-   *          rtt > MAX_ACCEPTABLE_RTT).
+   * @returns true if the sample was accepted, false if rejected (a non-finite
+   *          input, rtt < 0 or rtt > MAX_ACCEPTABLE_RTT).
    */
   addSample(
     clientSend: number,
@@ -163,6 +163,25 @@ export class TimeSync {
     serverResp: number,
     clientReceive: number,
   ): boolean {
+    // Finite-input guard (finding syncplay-007): every quad timestamp must be a
+    // finite number before any arithmetic runs. A NaN rtt slips past BOTH range
+    // checks below (`NaN < 0` and `NaN > MAX_ACCEPTABLE_RTT` are false), so one
+    // corrupt pong would push a NaN sample into the window — poisoning the
+    // offset mean, stability, drift, and every consumer aggregate. It would
+    // also flip `SyncPlayClient.isSyncReady()` (sampleCount > 0) to true on a
+    // poisoned window, shipping a NaN `server_time` on the wire instead of
+    // §4.2's clean omission. Infinity quads are rejected here too for
+    // directness: the guard names the requirement instead of relying on the
+    // current rtt formula happening to turn every Inf input into Inf/NaN.
+    if (
+      !Number.isFinite(clientSend) ||
+      !Number.isFinite(serverRecv) ||
+      !Number.isFinite(serverResp) ||
+      !Number.isFinite(clientReceive)
+    ) {
+      return false;
+    }
+
     const rtt = clientReceive - clientSend - (serverResp - serverRecv);
 
     // Reject a negative rtt: it would yield a negative one-way latency and a

@@ -138,8 +138,8 @@ export declare class TimeSync {
      * @param serverResp    t3 — server response time (ms); pass t2 when the
      *                      server pong carries no separate response timestamp.
      * @param clientReceive t4 — client receive time (ms)
-     * @returns true if the sample was accepted, false if rejected (rtt < 0 or
-     *          rtt > MAX_ACCEPTABLE_RTT).
+     * @returns true if the sample was accepted, false if rejected (a non-finite
+     *          input, rtt < 0 or rtt > MAX_ACCEPTABLE_RTT).
      */
     addSample(clientSend: number, serverRecv: number, serverResp: number, clientReceive: number): boolean;
     /**

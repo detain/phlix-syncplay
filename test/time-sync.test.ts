@@ -189,6 +189,60 @@ describe('TimeSync.addSample — server formula', () => {
   });
 });
 
+describe('TimeSync.addSample — finite-input guard (syncplay-007)', () => {
+  /** A known-good quad: rtt 1, offset 100 (classical θ). */
+  const VALID_QUAD: [number, number, number, number] = [1000, 1100, 1100, 1001];
+  const NON_FINITE = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+
+  it('rejects a quad with a non-finite value in ANY arm, window stays empty', () => {
+    const clock = makeClock();
+    const ts = new TimeSync(clock.now);
+
+    for (const bad of NON_FINITE) {
+      for (let arm = 0; arm < 4; arm++) {
+        const quad = [...VALID_QUAD];
+        quad[arm] = bad;
+        expect(ts.addSample(quad[0], quad[1], quad[2], quad[3])).toBe(false);
+        expect(ts.getSampleCount()).toBe(0);
+      }
+    }
+    // An empty window is exactly the isSyncReady() law in client.ts
+    // (`getSampleCount() > 0`), so senders keep omitting server_time — no
+    // NaN/null poison ever reaches the wire from a corrupt pong.
+    expect(ts.getOffset()).toBe(0);
+    expect(ts.getLatency()).toBe(0);
+    expect(ts.isStable()).toBe(false);
+  });
+
+  it('a rejected NaN quad cannot poison an established window', () => {
+    const clock = makeClock();
+    const ts = new TimeSync(clock.now);
+
+    expect(ts.addSample(...VALID_QUAD)).toBe(true);
+    // Without the guard this rtt computes to NaN, both range checks below it
+    // are false, and a NaN sample enters the window: the offset mean, the
+    // latency and the drift slope all go NaN while isSyncReady() flips true
+    // on a poisoned clock.
+    expect(ts.addSample(1000, NaN, 1100, 1001)).toBe(false);
+    expect(ts.addSample(NaN, 1100, 1100, 1001)).toBe(false);
+    expect(ts.addSample(1000, 1100, 1100, Number.POSITIVE_INFINITY)).toBe(false);
+    expect(ts.getSampleCount()).toBe(1);
+    expect(ts.getOffset()).toBe(100);
+    expect(ts.getLatency()).toBe(0);
+    expect(ts.getDriftRate()).toBe(1.0);
+  });
+
+  it('finite quads pass unchanged (guard is inert for valid input)', () => {
+    const clock = makeClock();
+    const ts = new TimeSync(clock.now);
+
+    expect(ts.addSample(...VALID_QUAD)).toBe(true);
+    expect(ts.addSample(0, 140, 140, 40)).toBe(true);
+    expect(ts.getSampleCount()).toBe(2);
+    expect(ts.getOffset()).not.toBe(0);
+  });
+});
+
 describe('TimeSync.getOffset — weighted mean favours low RTT', () => {
   it('weights a low-rtt sample much more than a high-rtt one', () => {
     const clock = makeClock();
