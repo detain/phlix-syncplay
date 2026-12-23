@@ -64,18 +64,16 @@ jobs:
         # vulnerable range before it can reach a tag install.
         run: npm audit --omit=dev --audit-level=moderate
 
-      - name: Audit dev chain (high/critical)
-        # Full-tree audit fails at MODERATE today on one dev-only root cause:
+      - name: Audit dev chain (moderate)
+        # Carve-out retired: this step was gated at critical only while
         # GHSA-g3hv-75wg-m249 (minimatch DoS via globparts amplification, fixed
-        # in 11.0.4). Installed: minimatch 10.2.6 (single copy: eslint 10 config-array +
-        # @typescript-eslint/typescript-estree).
-        # Neither parent admits 11.x within its declared range, so npm update
-        # cannot reach the fix; the exposure is dev-time lint/typecheck only —
-        # nothing ships. Gate at high/critical so NEW serious advisories still
-        # red, and RE-VERIFY this carve-out on the next dev-dependency refresh
-        # (eslint >=4-era parents or a typescript-eslint drop that admits
-        # minimatch ^11 retire it).
-        run: npm audit --audit-level=critical
+        # in 11.0.4) sat unreachable at 10.2.6 because no dev parent admitted
+        # 11.x. The dev-dependency refresh moved minimatch to a single resolved
+        # copy at 11.0.13 (> 11.0.4; eslint now wants ^11.0.5 and
+        # @typescript-eslint/typescript-estree ^11.0.1), so the removal
+        # condition stated in the old comment has arrived and the gate is
+        # raised back to the un-carved full-tree level: moderate.
+        run: npm audit --audit-level=moderate
 
       - run: npm run test:run -- --coverage
         # Coverage is ADVISORY ONLY: no thresholds are enforced, and a future
