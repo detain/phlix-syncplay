@@ -1909,9 +1909,11 @@ export class SyncPlayClient {
     // framing.ts `decodeMessage` remains presence-keyed on this key (it only
     // decides the wrapper unwrap; the VALUE law lives HERE, at the one
     // receiver boundary), so the halves stay in sync by division of labor,
-    // not mirrored tolerance. SPEC §2's tolerance paragraph and the framing
-    // SPY-S15 note still narrate the pre-034 stale-integer arm; their
-    // currency rides the S-syncplay-12 stamp of the decode-tolerance note.
+    // not mirrored tolerance. SPEC §2's receiver-side mirror paragraph was
+    // rotated to this arm by S-sp-004 (finding phlix-syncplay-004) — the stale
+    // prose there is cured, so read §2 for the shipped law. The framing.ts
+    // SPY-S15 note still narrates the pre-034 stale-integer tolerance in its
+    // parenthetical; this file's arms above are the truth.
     if ('protocol_version' in msg) {
       // S-syncplay-07: honest read — `msg.protocol_version` is typed
       // `number | undefined` (WireEnvelope), so the value arms below handle

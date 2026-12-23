@@ -478,7 +478,14 @@ describe('SPEC §2 protocol_version receive law (deferred M5, review secnet/expl
   it('records the observed :8097 value-refusal with its registry `legacy` code', () => {
     expect(SPEC).toContain('receive law (observed; era');
     expect(SPEC).toContain('PROTOCOL_VERSION_MISMATCH');
-    expect(SPEC).toMatch(/MessageHandler\.php:187-197/);
+    // Rotated by S-sp-004 (finding phlix-syncplay-004) from the `98d7f691`-era
+    // `:187-197` window to the shipped arm at `735dba9b`: auth-053 moved the
+    // check to the decoded root and SRV-46 added the `>= 1` floor, so the
+    // guard is now `MessageHandler.php:191-205` and stale integers are
+    // REFUSED, not accepted.
+    expect(SPEC).toMatch(/MessageHandler\.php:191-205/);
+    // The floor is stated law, not just a cite: the pre-034 prose accepted pv=0.
+    expect(SPEC).toMatch(/an integer BELOW `1`/);
     // The refusal is additive-safe: it drops ONE frame, socket survives.
     expect(SPEC).toMatch(/socket SURVIVES the refusal/);
   });

@@ -87,20 +87,29 @@ Every message — inbound or outbound — is a single flat JSON object:
   on inbound; always present on outbound from `@phlix/syncplay`.
 - All payload fields are spread at the **top level** (NOT nested under `data`).
 
-> **`protocol_version` receive law (observed; era `phlix-server` @ `98d7f691`).**
+> **`protocol_version` receive law (observed; era `phlix-server` @ `735dba9b`;
+> S-sp-004 re-measure of the `98d7f691` block — the server's arms rotated at
+> SRV-46 + auth-053 since that stamp and the prose had not followed).**
 > A receiver MUST NOT act on a frame whose `protocol_version` it does not
 > understand, and MUST say so where the carrier has an error channel. The two
 > live carriers do this differently today, and both behaviors are shipped truth:
 >
-> - **Server `:8097`.** An inbound FLAT-canonical frame that carries a
+> - **Server `:8097`.** An inbound frame whose decoded root carries a
 >   `protocol_version` the server cannot serve — a value that is not an integer,
->   or an integer greater than `Messages::PROTOCOL_VERSION` (`1`) — is answered
+>   an integer BELOW `1`, or an integer greater than
+>   `Messages::PROTOCOL_VERSION` (`1`, `Messages.php:174`) — is answered
 >   a `syncplay_error` with `error_code` `PROTOCOL_VERSION_MISMATCH` and is
->   NEVER dispatched (`MessageHandler.php:187-197`, `is_int` + `> PROTOCOL_VERSION`
->   guard; the refusal code is a `legacy` member of the frozen contracts
->   registry, so this lane mints nothing). A lower integer (`0`, a stale pre-1
->   build) and an ABSENT `protocol_version` both fall through to the deprecated
->   / no-version lane and are accepted. The socket SURVIVES the refusal — only
+>   NEVER dispatched (`MessageHandler.php:191-205`, `isset` + `is_int` + `< 1`
+>   + `> PROTOCOL_VERSION` guard; the refusal code is a `legacy` member of the
+>   frozen contracts registry, so this lane mints nothing). Two cures moved
+>   this arm since it was first observed: auth-053 runs it on the DECODED ROOT
+>   before any data-unwrap, so it binds BOTH the flat canonical envelope and
+>   the deprecated `{type,data}` envelope, and SRV-46 added the `>= 1` floor,
+>   so `0` and negative stamps are as unsupported as future versions — the
+>   stale pre-1 integer this section used to accept is refused today. Only an
+>   ABSENT `protocol_version` falls through to the deprecated / no-version lane
+>   and is accepted (the arm is `isset`-keyed, so a JSON `null` stamp is
+>   invisible to it on this carrier). The socket SURVIVES the refusal — only
 >   that one frame is dropped, so a mixed-version peer keeps its other traffic.
 > - **Hub relay `:8804`.** The relay's canonical dispatch keys on `type` alone
 >   (`SyncPlayRelayWorker.php:1235-1296`, era `phlix-hub` @ `3c4723f4`; the
@@ -121,17 +130,26 @@ Every message — inbound or outbound — is a single flat JSON object:
 > current wire on either carrier: it needs new producers across the stack and
 > is deferred to the contracts wave (`R-SP-W2-01`), not ruled here.
 >
-> **Receiver-side mirror (LW-049).** The library's `handleIncoming` now mirrors
-> the `:8097` value law on canonical frames: a present `protocol_version` that
-> is not an integer, or is an integer above the implemented version (`1`), is
-> refused through the existing `onFrameDropped('malformed')` machinery and
-> never dispatched — no new wire vocabulary is minted, and the hub lane's
-> gate-absence ("binds nobody on `:8804`") is no longer the library's excuse.
-> An absent or stale integer (`0`, negative) falls through accepted exactly
-> like the server's arms; foreign vocabulary still reaches `onUnknownFrame`
-> untouched — the value law binds canonical `syncplay_*` frames only, while
-> `decodeMessage` stays presence-keyed (the codec paragraph above is still
-> true of it).
+> **Receiver-side mirror (LW-049) — value arm TIGHTENED by phlix-syncplay-034.**
+> The library's `handleIncoming` mirrors the `:8097` value law on canonical
+> frames (`src/client.ts:1915-1929`): a present `protocol_version` that is not
+> an integer, or lies OUTSIDE `[1, PROTOCOL_VERSION]` (`1`, `src/messages.ts:75`)
+> — so `0` and every negative stamp too — is refused through the existing
+> `onFrameDropped('malformed')` machinery and never dispatched: no new wire
+> vocabulary is minted, and the hub lane's gate-absence ("binds nobody on
+> `:8804`") is no longer the library's excuse. The stale-integer tolerance this
+> section used to claim ("absent or stale integer falls through accepted") is
+> CLOSED: both live producers mint `1`, so a sub-1 stamp has no honest sender.
+> Only an ABSENT key falls through accepted, and that is the one arm where the
+> mirror is deliberately looser than nothing else on the estate: the legacy
+> Tizen wrapper and older servers omit the key (SPY-S15). Two honest asymmetries
+> remain against the server: the library refuses a present-but-non-numeric
+> stamp (a JSON `null`/`"1"`) where the server's `isset`-keyed arm never sees a
+> `null`, and it binds canonical `syncplay_*` frames only — foreign vocabulary
+> still reaches `onUnknownFrame` untouched, while `decodeMessage` stays
+> presence-keyed (the codec paragraph above is still true of it). A cross-client
+> port written from the pre-034 prose would accept `protocol_version: 0` frames
+> this library rejects; read the arms above, not the era of the narrative.
 
 > **Units footnote — the §4 unit law, hub-relay detail site.** There is no
 > hub-wide "everything is milliseconds" rule on `:8804`, and this footnote
@@ -858,28 +876,64 @@ is_stable: boolean         (server TimeSync::isSyncStable())
 > belongs to `time_ping`/`time_pong` only). On `:8804` the hub has no producer
 > and refuses inbound use (see §8.4).
 
-> **Advisory honesty (2026-11-27, `S-syncplay-09`, finding phlix-syncplay-009).**
-> The four estimator-named fields above carry NO server estimate on any live
-> connection: `phlix-server` @ `262f01d3` builds the `time_sync` reply from
-> `TimeSync::getStatus()` (`src/Session/SyncPlay/SyncPlayManager.php:1790-1800`),
-> but that class's only sample feeder `processPong()` (`TimeSync.php:140`) has
-> zero callers across the server's `src/`, and the pong payload it would read
-> (`server_receive_time`, `TimeSync.php:144`) is never emitted by
-> `Messages::timePong()` (`src/Session/SyncPlay/Messages.php:702`) — the feed is
-> dead twice over. The store every reply reads is constructor-fresh and empty,
-> so a live `:8097` answer delivers `offset_ms` 0, `latency_ms` 0
-> (`getTimeOffset()`/`getEstimatedLatency()` return 0 on an empty buffer,
-> `TimeSync.php:249`/`:275`), `drift_rate` 1.0 and `is_stable` false
-> (`isSyncStable()` requires `OFFSET_SAMPLE_COUNT` samples, `TimeSync.php:303`).
-> Consumers MUST NOT read those four bytes as server sync knowledge — they are
-> never-fed-estimator constants, and each client's own §5 ping/pong estimator is
-> the measurement path: this library's `handleTimeSync()` forwards the frame
-> verbatim to `onTimeSync` and never feeds it into its own `TimeSync`. The same
-> constants also surface in the server-internal `getStats()` snapshot as
-> `time_sync_status` (`SyncPlayManager.php:2237-2244` @ `262f01d3`) — stats
-> scaffolding, not a §4 wire frame. Whether the server should feed its own
-> estimator is ROUTED to the `phlix-server` wave; this section documents shipped
-> reality, not intent.
+> **Advisory honesty (2026-11-27, `S-syncplay-09`, finding phlix-syncplay-009;
+> CURRENCY-ROTATED 2026-12-23 by `S-sp-004`, finding phlix-syncplay-023, to
+> `phlix-server` @ `735dba9b` — the "dead twice over" premise below was true at
+> `262f01d3` and is superseded by S-server-auth-26; the consumer law it
+> protects still stands).**
+> The server-side estimator these four fields read is now FED, but not by the
+> path the original note described. `handleTimePing()`
+> (`src/Session/SyncPlay/SyncPlayManager.php:1512-1518`) sends the byte-identical
+> pong and then calls `observeClientClock()` (`:1551`), which records
+> `apparentOffsetMs = t2 − t1` into the requesting member's own lazily-created
+> `TimeSync` (`estimatorFor()`, `:1530`, `:1564`) and into the process-wide
+> aggregate (`:1565`) via `TimeSync::recordClockObservation()`
+> (`TimeSync.php:337`). The `time_sync` reply reads THAT per-member estimator
+> (`handleTimeSync()`, `SyncPlayManager.php:1907`, `getStatus()` at `:1929`), so
+> the values are real observations, not placeholders. What is still true of the
+> original note: `processPong()` — the rtt-measuring NTP arm — has zero server
+> callers (`TimeSync.php:206`, marked `@internal` reference-port material) and
+> the pong still carries no `server_receive_time`/t3 (`Messages::timePong()`,
+> `src/Session/SyncPlay/Messages.php:702-711`), so the estimator is fed
+> observations whose rtt is PINNED 0.
+>
+> Consequences a consumer MUST read off that shape, field by field:
+>
+> - `offset_ms` is the mean of the member's recent apparent offsets
+>   (`getTimeOffset()`, `TimeSync.php:351`; each observation's weight is
+>   `1 / max(1, rtt)` = 1 at the pinned rtt 0) — a server-clock-minus-client-clock
+>   view sampled at ping ARRIVAL, so it folds the client's one-way network delay
+>   into the skew. It is the server's honest guess, not a synced-time authority.
+> - `latency_ms` is 0 by contract on any estimator fed only server-side
+>   observations (`getEstimatedLatency()`, `TimeSync.php:383` and its
+>   honest-zero docblock): the server cannot measure the client's network path.
+>   A consumer that reads this 0 as "the link is fast" is misreading a
+>   deliberate zero as a measurement.
+> - `drift_rate` is a real slope (`1.0 + DRIFT_CORRECTION_FACTOR × drift/1000`,
+>   `DRIFT_CORRECTION_FACTOR = 0.1`, `TimeSync.php:73`/`:317`), computed from
+>   those same latency-contaminated offsets and — per §7's clamp asymmetry —
+>   never clamped server-side.
+> - `is_stable` requires ≥ `OFFSET_SAMPLE_COUNT` (5) of that member's own
+>   observations with recent variance < 50 ms² (`isSyncStable()`,
+>   `TimeSync.php:413`).
+>
+> A member that has never sent a `time_ping` still gets the constructor-fresh
+> empty-buffer answer: `offset_ms` 0, `latency_ms` 0, `drift_rate` 1.0,
+> `is_stable` false (`TimeSync.php:351`/`:383`/`:413`, `getStatus()` `:552`).
+>
+> **Consumer law (unchanged, and the reason this note survives its own cure).**
+> Consumers MUST NOT read those four bytes as server sync knowledge. They are
+> one connection's arrival-instant observation with an invented rtt, sampled
+> only while that member pings — not a measurement of the client's clock against
+> the server's, and each client's own §5 ping/pong estimator remains THE
+> measurement path: this library's `handleTimeSync()`
+> (`src/client.ts:3337`) forwards the frame verbatim to `onTimeSync` and never
+> feeds it into its own `TimeSync`. The process-wide aggregate surfaces in the
+> server-internal `getStats()` snapshot as `time_sync_status`
+> (`SyncPlayManager.php:2411` @ `735dba9b`) — stats scaffolding, not a §4 wire
+> frame. Whether the server should measure rtt for real (a t3/`server_receive_time`
+> pong amendment) remains ROUTED to the `phlix-server` wave; this section
+> documents shipped reality, not intent.
 
 ### 4.6 Informational
 
@@ -982,10 +1036,12 @@ row lands. The port that already agreed with this ruling is the console:
 from the receive side. Divergence during the release window is SAFE for the
 same reason the aggregation fix above is: the MEASURED offset
 never crosses the wire — ping/pong carry raw `t1`/`t2` only. The `time_sync`
-advisory does NAME an `offset_ms` field, but §4.5 records that on the shipped
-server those bytes are never-fed-estimator constants carrying no estimate
-information, so no published offset can diverge: each side runs only its local
-estimator.
+advisory does NAME an `offset_ms` field, but §4.5 (rotated by `S-sp-004`) records
+what it actually carries on the shipped server: the server's own per-member
+arrival-instant observation with rtt pinned to 0 — a different quantity from any
+client's θ, and expressly non-authoritative consumer-wise. So no client's
+published θ can diverge from another's over the wire: each side runs only its
+local estimator, and the advisory is a server view, not a shared measurement.
 
 **Clock contract.** The injected `now()` MUST return **epoch milliseconds**
 (same scale as `Date.now()`). All quad timestamps (`t1`..`t4`), positions,
@@ -1020,10 +1076,14 @@ existing server/hub law; no wire shape changes.
   `max(1, $weightSum)` in `TimeSync.php::getTimeOffset()`) returns the raw
   weighted sum at realistic RTTs and crushes offsets toward zero — ruled a
   defect by the estate and cured here and in the mobile copy; the server's
-  local estimator awaits its lockstep fix, which is safe because this
-  aggregation never crosses the wire — the `offset_ms` bytes the `time_sync`
-  advisory carries are never-fed-estimator constants per §4.5, not a server
-  aggregation. Result rounded to whole ms.
+  local estimator awaits its lockstep fix, which is safe because THIS
+  aggregation never crosses the wire. What §4.5 (rotated by `S-sp-004`) records
+  is that the server's live advisory arm now DOES aggregate — but on a feed
+  whose samples all carry rtt 0, so every weight is exactly `1`, the divisor
+  equals the sample count, and the clamp cannot bite: the `offset_ms` bytes the
+  `time_sync` advisory carries are that pinned-rtt mean per §4.5, not this
+  library's rtt-weighted θ, and §4.5 keeps them non-authoritative either way.
+  Result rounded to whole ms.
 - **Latency** = mean of `rtt / 2` over recent samples.
 - **Stable** when `samples ≥ OFFSET_SAMPLE_COUNT` AND the **population**
   variance of the recent offsets (integer-ms samples; `sum((o - mean)²) / n`)
@@ -1306,26 +1366,44 @@ by the `JoinPasswordThrottle`. What entropy group ids MUST carry, and whether
 id-gated groups require a password by law, are policy questions for the server
 owners — noted here, not ruled.
 
-**The composed residual.** The §8.5 bounds table lists the two shipped join
-throttles apart; read together, they multiply. An attacker that already holds
-authenticated connections (§8.1) may open 30 fresh WebSocket handshakes per
-60 s per client IP (`RateLimitProfiles.php:137`, keyed per IP at
-`WebSocketServer.php:695`), and each connection may fail `password_hash`
-verification 10 times in its 60 s sliding window before reject-close
-(`JoinPasswordThrottle.php:39` / `:42`; enforcement at
-`SyncPlayManager.php:2007-2018`, window reset on an admitted join at `:1992`).
-The window is keyed per connection and dropped when the socket closes
-(`SyncPlayManager.php:1055`), so reconnecting is free: 30 connections per
-minute × 10 digests each composes an online ceiling of roughly **300 group
-password guesses per minute per IP** against a password-protected group
-(phlix-server @ `262f01d3`). The target is the unsalted digest itself, which
+**The composed residual (era `phlix-server` @ `735dba9b`; CURRENCY-ROTATED by
+`S-sp-004`, finding phlix-syncplay-011 — this paragraph's `262f01d3`-era math
+claimed a ~300-guesses/min/IP ceiling and "reconnecting is free", and the
+server has since shipped the remedy that paragraph listed as unshipped).** The
+§8.5 bounds table lists the two shipped join throttles apart; read together,
+they no longer multiply against the room password. An attacker that already
+holds authenticated connections (§8.1) may still open 30 fresh WebSocket
+handshakes per 60 s per client IP (`RateLimitProfiles.php:137`, `WS_CONNECT`
+`max 30` / `window 60`; the handshake-resolved IP is trusted-proxy aware at
+`WebSocketServer.php:849` and the limiter hits at `:898`), and each connection
+may fail `password_hash` verification 10 times in its 60 s sliding window before
+reject-close (`JoinPasswordThrottle.php:77` / `:80`; enforcement at
+`SyncPlayManager.php:2158-2173`, fired only on a `syncplay.invalid_password`
+failure, connection-side windows reset on an admitted join at `:2137` and
+dropped at close via `onConnectionClose()` `:1082`/`:1092`). But R17-04 as
+widened by S-server-auth-28 keys failures per (connection, group) AND keeps a
+cross-connection **(client IP, group) failed-join tally that survives socket
+churn** (`JoinPasswordThrottle.php:122-142`, `recordFailure()`; the tally is
+deliberately NOT cleared by an admitted join or by close, `:144-152`), so
+cycling connections grants no fresh budget and reconnecting is NOT free. The
+residual online ceiling is the tally-window math, not a product: roughly
+**10 wrong digests per minute per (IP, group)**, tripping on either axis with
+the same reject-close.
+
+What still bounds the guess space, honestly: the tally is per (IP, group), so one
+source spends a separate 10/min budget against each password-protected group; it
+is in-memory and process-local (the `:8097` WS worker runs `count=1`, so
+per-worker state is server-wide for this socket); and a peer that never received
+the handshake IP stamp falls back to the (connection, group) window alone, where
+churn does still refresh — the tally only ever tightens, never loosens, the
+ceiling. The target is the unsalted digest itself, which
 §10.2 records as never rotating while the group lives — so the same guess
 space also falls offline to any observer of one valid wire hash (first bullet
-above). TLS hides the wire, not the rate. Two shaped remedies exist — binding
-each join attempt to a per-connection server nonce, or keying the throttle per
-IP rather than per connection (which would collapse the ceiling to
-~10/min/IP) — but neither is shipped, and choosing among them is server
-policy, not protocol law: noted here, not ruled.
+above). TLS hides the wire, not the rate. Of the two shaped remedies this
+section used to list as unshipped, per-IP keying has now LANDED (the tally
+above); binding each join attempt to a per-connection server nonce has not, and
+choosing further remedies is server policy, not protocol law: noted here, not
+ruled.
 
 **Read that ceiling as the `:8097` direct worst case only.** The `:8804`
 hub-relay path is materially throttled against that target, by §8.4's already-stated
@@ -1500,7 +1578,7 @@ reads against the commit it was actually observed in.
 | Bound | Value | Site | On breach |
 |-------|-------|------|-----------|
 | WS handshake rate (per IP) | 30 / 60 s | `RateLimitProfiles.php:137` (`WS_CONNECT`, `max 30`, `window 60`) | handshake refused before `101` |
-| Join-password attempts | throttled per connection | `SyncPlayManager.php:135` @ `98d7f691`, `JoinPasswordThrottle` (see §8.2) | bad-gate attempts throttled; §8.2 |
+| Join-password attempts | 10 failed / 60 s per (connection, group) AND per (client IP, group) | `JoinPasswordThrottle.php:77` / `:80`, `recordFailure()` `:122-142`; enforced `SyncPlayManager.php:2158-2173` @ `735dba9b` (see §8.2) | socket reject-closed with `syncplay.join_failed`; the IP tally survives reconnects, §8.2 |
 | Members per group | 50 | `GroupState.php:118` (`MAX_MEMBERS`), enforced `addMember` :422 @ `98d7f691` / joinGroup `SyncPlayManager.php:840` @ `98d7f691` | `syncplay.group_full` |
 | Queue length | 1000 | `GroupState.php:128` (`MAX_QUEUE_SIZE`), enforced append :907 / wholesale-set `SyncPlayManager.php:1266-1272` | `syncplay.queue_limit_exceeded` |
 | Per-member nudge rate | 1 / 1000 ms | `GroupState.php:157` (`NUDGE_COOLDOWN_MS`), `claimNudgeSlot` :875 | nudge suppressed (silent, §4.2) |
