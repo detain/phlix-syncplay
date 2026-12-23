@@ -2495,7 +2495,12 @@ export class SyncPlayClient {
    * {@link normalizeMembers}: defensive per-field coercion, nothing invented.
    * A frame WITHOUT a `queue` key (only hand-built frames omit it — both live
    * producers always emit it, possibly `[]`) yields `undefined`; the library
-   * never fabricates an empty queue for a frame that carried none.
+   * never fabricates an empty queue for a frame that carried none. Per-item
+   * optional fields are WRITE-WHEN-PRESENT (syncplay-027, S-sp-025): a field
+   * that fails its guard is left ABSENT from the model instead of being
+   * materialized with an `undefined` value, so the narrowed item mirrors the
+   * wire's honesty — the `:8804` relay carrier that omits `added_at`/`added_by`
+   * yields items on which those keys simply do not exist.
    */
   private static normalizeQueue(
     queue: Array<Partial<PlaybackQueueItem>> | undefined,
@@ -2506,20 +2511,22 @@ export class SyncPlayClient {
     // CONSOLIDATED M10: element-level drop per the normalizeMembers law —
     // surviving items keep their ORDER (a queue is positional).
     const items = queue.filter((item) => typeof item === 'object' && item !== null);
-    return items.map((item) => ({
-      media_id: typeof item.media_id === 'string' ? item.media_id : '',
-      media_info:
-        typeof item.media_info === 'object' && item.media_info !== null
-          ? (item.media_info as Record<string, unknown>)
-          : undefined,
+    return items.map((item) => {
+      const normalized: PlaybackQueueItem = {
+        media_id: typeof item.media_id === 'string' ? item.media_id : '',
+      };
+      if (typeof item.media_info === 'object' && item.media_info !== null) {
+        normalized.media_info = item.media_info as Record<string, unknown>;
+      }
       // M-SYNCPLAY-19: finite-only numerics through the queue normalizer too.
-      added_at:
-        typeof item.added_at === 'number' && Number.isFinite(item.added_at)
-          ? item.added_at
-          : undefined,
-      added_by:
-        typeof item.added_by === 'string' || item.added_by === null ? item.added_by : undefined,
-    }));
+      if (typeof item.added_at === 'number' && Number.isFinite(item.added_at)) {
+        normalized.added_at = item.added_at;
+      }
+      if (typeof item.added_by === 'string' || item.added_by === null) {
+        normalized.added_by = item.added_by;
+      }
+      return normalized;
+    });
   }
 
   /**
