@@ -333,6 +333,135 @@ describe('m2 — nudge numerics carry domains; positions are ≥0 + duration-cla
   });
 });
 
+// ---------------------------------------------------------------- S-sp-034
+
+describe('S-sp-034 (syncplay-047/-048) — the clamp keys a per-media last-known positive duration', () => {
+  it('-047: a one-shot duration:0 fold no longer disarms the inbound clamp', () => {
+    const h = makeHarness();
+    h.client.handleIncoming(JOINED_GROUP); // media_1 @ 100000 — the ceiling is learned
+    h.client.handleIncoming(groupStateWith({ current_media_duration: 0 })); // same media, transient zero
+    // The model still echoes the honest zero (no event-shape change)…
+    expect(h.client.getGroup()!.current_media_duration).toBe(0);
+    // …but the clamp keeps the last-known POSITIVE ceiling: 9e15-class
+    // positions used to sail through after this single frame.
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
+      protocol_version: 1,
+      member_id: 'host1',
+      position: 47_000_000,
+      is_playing: true,
+      server_time: 1788300111,
+    });
+    expect(h.syncs[0]!.position).toBe(100000);
+  });
+
+  it('-047 fold arm: a group_state position refresh clamps at the cached ceiling across a duration:0 refresh', () => {
+    const h = makeHarness();
+    h.client.handleIncoming(JOINED_GROUP);
+    h.client.handleIncoming(
+      groupStateWith({ current_media_duration: 0, playback_position: 47_000_000 }),
+    );
+    const group = h.client.getGroup()!;
+    expect(group.current_media_duration).toBe(0); // honest field
+    expect(group.playback_position).toBe(100000); // ceiling survives the zero
+  });
+
+  it('-048: a media change without a fresh duration drops the stale ceiling (no backward-shove)', () => {
+    const h = makeHarness();
+    h.client.handleIncoming(JOINED_GROUP); // media_1 @ 100000
+    h.client.handleIncoming(
+      groupStateWith({
+        current_media_id: 'media_2',
+        current_media_duration: 0,
+        playback_position: 47_000_000,
+      }),
+    );
+    // media_2's honest position must NOT be rubber-banded back to media_1's
+    // ceiling — the clamp is keyed to the media id and the id changed.
+    expect(h.client.getGroup()!.playback_position).toBe(47_000_000);
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
+      protocol_version: 1,
+      member_id: 'host1',
+      position: 47_000_000,
+      is_playing: true,
+      server_time: 1788300111,
+    });
+    expect(h.syncs[0]!.position).toBe(47_000_000);
+  });
+
+  it('-048: a media change WITH a fresh positive duration re-keys the ceiling', () => {
+    const h = makeHarness();
+    h.client.handleIncoming(JOINED_GROUP); // media_1 @ 100000
+    h.client.handleIncoming(
+      groupStateWith({ current_media_id: 'media_2', current_media_duration: 200000 }),
+    );
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
+      protocol_version: 1,
+      member_id: 'host1',
+      position: 47_000_000,
+      is_playing: true,
+      server_time: 1788300111,
+    });
+    expect(h.syncs[0]!.position).toBe(200000); // the NEW item's ceiling, not the old
+  });
+
+  it('-048 frame arm: a sync naming a foreign media id is unclamped; a missing or non-string claim keeps the clamp', () => {
+    const h = makeHarness();
+    h.client.handleIncoming(JOINED_GROUP); // media_1 @ 100000
+    const sync = (mediaClaim: Record<string, unknown>): void => {
+      h.client.handleIncoming({
+        type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
+        protocol_version: 1,
+        member_id: 'host1',
+        position: 47_000_000,
+        is_playing: true,
+        server_time: 1788300111,
+        ...mediaClaim,
+      });
+    };
+    sync({ current_media_id: 'media_2' }); // honest media-change report: no foreign ceiling
+    sync({}); // no claim at all: the cached clamp applies (absence is not opt-out)
+    sync({ current_media_id: 42 }); // a non-string claim makes no claim: clamp applies
+    expect(h.syncs.map((s) => s.position)).toEqual([47_000_000, 100000, 100000]);
+  });
+
+  it('command arm keeps the clamp: play/seek frames carry no media claim, so the cached ceiling holds', () => {
+    const h = makeHarness();
+    h.client.handleIncoming(JOINED_GROUP); // media_1 @ 100000
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PLAY,
+      protocol_version: 1,
+      member_id: 'host1',
+      position: 47_000_000,
+      server_time: 1788300111000,
+    });
+    expect(h.commands[0]!.position).toBe(100000);
+  });
+
+  it('leaving the room drops the cached ceiling: the next adoption starts unclamped', () => {
+    const h = makeHarness();
+    h.client.handleIncoming(JOINED_GROUP); // media_1 @ 100000
+    h.client.leaveGroup();
+    h.client.joinGroup('sp_def');
+    h.client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
+      protocol_version: 1,
+      your_id: 'me',
+      group: {
+        ...(JOINED_GROUP.group as Record<string, unknown>),
+        group_id: 'sp_def',
+        current_media_duration: 0,
+        playback_position: 47_000_000,
+      },
+    });
+    // media_1's duration belonged to the room we left — it must not clamp
+    // the new room's honest position.
+    expect(h.client.getGroup()!.playback_position).toBe(47_000_000);
+  });
+});
+
 // ---------------------------------------------------------------- m3
 
 describe('m3 — epoch-zero stamps take the clock-estimate fallback', () => {

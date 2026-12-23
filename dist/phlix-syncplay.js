@@ -276,7 +276,7 @@ function w(e) {
 var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = class t {
 	constructor(e) {
 		var n;
-		c(this, "send", void 0), c(this, "now", void 0), c(this, "memberId", void 0), c(this, "memberName", void 0), c(this, "options", void 0), c(this, "timeSync", void 0), c(this, "seekThrottleMs", void 0), c(this, "seekWindowOpen", !1), c(this, "pendingSeek", null), c(this, "seekFlushTimer", null), c(this, "seekWindowDeadlineMs", 0), c(this, "group", null), c(this, "stateFoldStamp", null), c(this, "intendsMembership", !0), c(this, "destroyed", !1), c(this, "lastPingSendTime", null), c(this, "connectionEpoch", 0), c(this, "pingEpoch", 0), c(this, "consecutiveSyncRejections", 0), c(this, "consecutiveUnansweredPings", 0), this.options = e, this.send = e.send, this.now = e.now, this.memberId = e.memberId, this.memberName = (n = e.memberName) == null ? "Host" : n, this.timeSync = new x(e.now), this.seekThrottleMs = t.parseSeekThrottleMs(e.seekThrottleMs);
+		c(this, "send", void 0), c(this, "now", void 0), c(this, "memberId", void 0), c(this, "memberName", void 0), c(this, "options", void 0), c(this, "timeSync", void 0), c(this, "seekThrottleMs", void 0), c(this, "seekWindowOpen", !1), c(this, "pendingSeek", null), c(this, "seekFlushTimer", null), c(this, "seekWindowDeadlineMs", 0), c(this, "group", null), c(this, "clampDuration", null), c(this, "stateFoldStamp", null), c(this, "intendsMembership", !0), c(this, "destroyed", !1), c(this, "lastPingSendTime", null), c(this, "connectionEpoch", 0), c(this, "pingEpoch", 0), c(this, "consecutiveSyncRejections", 0), c(this, "consecutiveUnansweredPings", 0), this.options = e, this.send = e.send, this.now = e.now, this.memberId = e.memberId, this.memberName = (n = e.memberName) == null ? "Host" : n, this.timeSync = new x(e.now), this.seekThrottleMs = t.parseSeekThrottleMs(e.seekThrottleMs);
 	}
 	static parseSeekThrottleMs(e) {
 		if (e === void 0) return T;
@@ -338,7 +338,7 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 		if (this.group === null) return !1;
 		this.cancelSeekCoalescing();
 		let t = this.group.group_id;
-		return this.group = null, this.intendsMembership = !1, this.dispatch(e.GROUP_LEAVE, {
+		return this.group = null, this.clampDuration = null, this.intendsMembership = !1, this.dispatch(e.GROUP_LEAVE, {
 			group_id: t,
 			member_id: this.memberId
 		}), !0;
@@ -460,10 +460,10 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 	}
 	onDisconnect() {
 		var e, t;
-		this.destroyed || (this.cancelSeekCoalescing(), this.connectionEpoch += 1, this.timeSync.reset(), this.consecutiveSyncRejections = 0, this.consecutiveUnansweredPings = 0, this.group = null, this.lastPingSendTime = null, (e = (t = this.options).onDisconnect) == null || e.call(t));
+		this.destroyed || (this.cancelSeekCoalescing(), this.connectionEpoch += 1, this.timeSync.reset(), this.consecutiveSyncRejections = 0, this.consecutiveUnansweredPings = 0, this.group = null, this.clampDuration = null, this.lastPingSendTime = null, (e = (t = this.options).onDisconnect) == null || e.call(t));
 	}
 	destroy() {
-		this.destroyed = !0, this.cancelSeekCoalescing(), this.timeSync.reset(), this.group = null, this.lastPingSendTime = null;
+		this.destroyed = !0, this.cancelSeekCoalescing(), this.timeSync.reset(), this.group = null, this.clampDuration = null, this.lastPingSendTime = null;
 	}
 	handleIncoming(t) {
 		if (this.destroyed) return;
@@ -657,11 +657,10 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 	static nonnegOrNull(e) {
 		return typeof e != "number" || !Number.isFinite(e) || e < 0 ? null : e;
 	}
-	positionOrDrop(e) {
-		var t;
+	positionOrDrop(e, t) {
 		if (typeof e != "number" || !Number.isFinite(e) || e < 0) return null;
-		let n = (t = this.group) == null ? void 0 : t.current_media_duration;
-		return typeof n == "number" && Number.isFinite(n) && n > 0 && e > n ? n : e;
+		let n = this.clampDuration;
+		return n !== null && e > n.duration && (typeof t != "string" || t === n.mediaId) ? n.duration : e;
 	}
 	static clampedPosition(e, n) {
 		let r = t.finiteOr(e, 0);
@@ -671,73 +670,76 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 		return e === "playing" || e === "paused" || e === "buffering" || e === "stopped" ? e : "stopped";
 	}
 	handleGroupState(e) {
-		var n, r;
+		var n, r, i, a;
 		if (!this.intendsMembership) {
-			var i, a;
-			(i = (a = this.options).onFrameDropped) == null || i.call(a, "malformed", e);
+			var o, s;
+			(o = (s = this.options).onFrameDropped) == null || o.call(s, "malformed", e);
 			return;
 		}
-		let o = e, s = o.group;
-		if (typeof s != "object" || !s) {
-			var c, l;
-			(c = (l = this.options).onFrameDropped) == null || c.call(l, "malformed", e);
-			return;
-		}
-		if (typeof s.group_id != "string") {
+		let c = e, l = c.group;
+		if (typeof l != "object" || !l) {
 			var u, d;
 			(u = (d = this.options).onFrameDropped) == null || u.call(d, "malformed", e);
 			return;
 		}
-		if (s.members === void 0) {
+		if (typeof l.group_id != "string") {
 			var f, p;
 			(f = (p = this.options).onFrameDropped) == null || f.call(p, "malformed", e);
 			return;
 		}
-		let m = s.group_id, h = t.strOrNull(s.host_id), g = t.saneServerStamp(e.timestamp);
-		if (g !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === m && this.stateFoldStamp.stampMs - g > O) {
-			var _, v;
-			(_ = (v = this.options).onFrameDropped) == null || _.call(v, "malformed", e);
+		if (l.members === void 0) {
+			var m, h;
+			(m = (h = this.options).onFrameDropped) == null || m.call(h, "malformed", e);
 			return;
 		}
-		this.group !== null && this.group.group_id !== m && this.cancelSeekCoalescing();
-		let y = this.group, b = t.normalizeMembers(s.members, h), x = t.nonnegOrNull(s.current_media_duration);
-		this.group = t.freezeGroup({
-			group_id: m,
-			group_name: t.strOr(s.group_name, ""),
-			members: b,
-			member_count: t.finiteOrUndefined(s.member_count),
-			host_id: h,
-			current_media_id: t.strOrNull(s.current_media_id),
-			current_media_duration: x,
-			playback_position: t.clampedPosition(s.playback_position, x),
-			playback_state: t.playbackState(s.playback_state),
-			queue: t.normalizeQueue(s.queue),
-			created_at: t.finiteOrUndefined(s.created_at),
-			last_activity_at: t.finiteOrUndefined(s.last_activity_at)
-		});
-		let S = this.pendingSeek;
-		if (S !== null) {
-			let e = this.group.playback_position;
-			(S.to >= S.from ? e >= S.to : e <= S.to) && this.cancelSeekCoalescing();
+		let g = l.group_id, _ = t.strOrNull(l.host_id), v = t.saneServerStamp(e.timestamp);
+		if (v !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === g && this.stateFoldStamp.stampMs - v > O) {
+			var y, b;
+			(y = (b = this.options).onFrameDropped) == null || y.call(b, "malformed", e);
+			return;
 		}
-		if (g === void 0 ? this.stateFoldStamp !== null && this.stateFoldStamp.groupId !== m && (this.stateFoldStamp = null) : this.stateFoldStamp = {
-			groupId: m,
-			stampMs: g
-		}, y !== null && y.group_id === m) {
-			let e = new Set(b.map((e) => e.id));
-			for (let t of y.members) if (!e.has(t.id)) {
-				var C, w;
-				(C = (w = this.options).onMemberLeft) == null || C.call(w, {
+		this.group !== null && this.group.group_id !== g && this.cancelSeekCoalescing();
+		let x = this.group, S = t.normalizeMembers(l.members, _), C = t.strOrNull(l.current_media_id), w = t.nonnegOrNull(l.current_media_duration);
+		w !== null && w > 0 ? this.clampDuration = {
+			mediaId: C,
+			duration: w
+		} : (this.clampDuration === null || this.clampDuration.mediaId !== C) && (this.clampDuration = null), this.group = t.freezeGroup({
+			group_id: g,
+			group_name: t.strOr(l.group_name, ""),
+			members: S,
+			member_count: t.finiteOrUndefined(l.member_count),
+			host_id: _,
+			current_media_id: C,
+			current_media_duration: w,
+			playback_position: t.clampedPosition(l.playback_position, (n = (r = this.clampDuration) == null ? void 0 : r.duration) == null ? null : n),
+			playback_state: t.playbackState(l.playback_state),
+			queue: t.normalizeQueue(l.queue),
+			created_at: t.finiteOrUndefined(l.created_at),
+			last_activity_at: t.finiteOrUndefined(l.last_activity_at)
+		});
+		let T = this.pendingSeek;
+		if (T !== null) {
+			let e = this.group.playback_position;
+			(T.to >= T.from ? e >= T.to : e <= T.to) && this.cancelSeekCoalescing();
+		}
+		if (v === void 0 ? this.stateFoldStamp !== null && this.stateFoldStamp.groupId !== g && (this.stateFoldStamp = null) : this.stateFoldStamp = {
+			groupId: g,
+			stampMs: v
+		}, x !== null && x.group_id === g) {
+			let e = new Set(S.map((e) => e.id));
+			for (let t of x.members) if (!e.has(t.id)) {
+				var E, D;
+				(E = (D = this.options).onMemberLeft) == null || E.call(D, {
 					id: t.id,
 					name: t.name
 				});
 			}
 		}
-		(n = (r = this.options).onState) == null || n.call(r, this.group, typeof o.your_id == "string" ? o.your_id : void 0);
-		let T = o.your_id;
-		if (typeof T == "string" && T !== this.memberId) {
-			var E, D;
-			(E = (D = this.options).onIdentityMismatch) == null || E.call(D, T, this.memberId);
+		(i = (a = this.options).onState) == null || i.call(a, this.group, typeof c.your_id == "string" ? c.your_id : void 0);
+		let k = c.your_id;
+		if (typeof k == "string" && k !== this.memberId) {
+			var A, j;
+			(A = (j = this.options).onIdentityMismatch) == null || A.call(j, k, this.memberId);
 		}
 	}
 	handlePlayback(e, n) {
@@ -753,7 +755,7 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			return;
 		}
 		if (n.member_id === this.memberId) return;
-		let l = this.positionOrDrop(n.position);
+		let l = this.positionOrDrop(n.position, n.current_media_id);
 		if (l === null) {
 			var u, d;
 			(u = (d = this.options).onFrameDropped) == null || u.call(d, "malformed", n);
@@ -779,7 +781,7 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			return;
 		}
 		if (e.member_id === this.memberId) return;
-		let c = this.positionOrDrop(e.to_position);
+		let c = this.positionOrDrop(e.to_position, e.current_media_id);
 		if (c === null) {
 			var l, u;
 			(l = (u = this.options).onFrameDropped) == null || l.call(u, "malformed", e);
@@ -898,7 +900,7 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = cla
 			(o = (s = this.options).onFrameDropped) == null || o.call(s, "malformed", e);
 			return;
 		}
-		let c = e.member_id, l = this.positionOrDrop(e.position);
+		let c = e.member_id, l = this.positionOrDrop(e.position, e.current_media_id);
 		if (l === null) {
 			var u, d;
 			(u = (d = this.options).onFrameDropped) == null || u.call(d, "malformed", e);

@@ -611,6 +611,22 @@ export declare class SyncPlayClient {
     private seekWindowDeadlineMs;
     private group;
     /**
+     * S-sp-034 (findings syncplay-047/-048): the position clamp's ceiling as a
+     * PER-MEDIA-ID cache — the last-known POSITIVE `current_media_duration`
+     * together with the `current_media_id` it was reported for, plus the media
+     * id whose refresh keeps it honest. Written ONLY by the `group_state` fold
+     * (the sole producer of both wire fields) and cleared wherever `group`
+     * is cleared. {@link positionOrDrop} and the fold's own
+     * {@link clampedPosition} read this instead of the raw model field, so a
+     * one-shot `duration: 0` fold no longer disarms the clamp (047) and a
+     * media change without a fresh positive duration no longer leaves a stale
+     * ceiling to rubber-band the new item's honest echo backward (048).
+     * Single slot, not a map: only the CURRENT media's clamp is ever
+     * consulted, and the key check is what drops a foreign-media duration.
+     * The invariant `duration > 0` is enforced at the only write site.
+     */
+    private clampDuration;
+    /**
      * S-syncplay-25 (finding phlix-syncplay-030): the monotonic-stamp watermark
      * for the opportunistic `group_state` replay guard — the trusted envelope
      * stamp ({@link SyncPlayClient.saneServerStamp}, unit-normalized to ms) of
@@ -1423,25 +1439,33 @@ export declare class SyncPlayClient {
     private static nonnegOrNull;
     /**
      * Inbound-position acceptance law (CONSOLIDATED m2 + the M6 clamp arm made
-     * executable): finite, never negative (no honest producer for a <0
-     * position — that frame class already refuses the 0-teleport family, the
-     * sign is the same question), and clamped to the cached group's
-     * `current_media_duration` when one is known — the SPEC §5/M6 consumer
-     * clamp duty inherited by every wrapper that delegates here. `null` =
-     * garbage; each caller drops the frame via its existing precedent.
+     * executable + S-sp-034): finite, never negative (no honest producer for a
+     * <0 position — that frame class already refuses the 0-teleport family, the
+     * sign is the same question), and clamped to {@link clampDuration} — the
+     * last-known POSITIVE duration cached for the current media id, NOT the raw
+     * model field, so a one-shot `duration: 0` fold no longer disarms the clamp
+     * (finding syncplay-047). A frame that NAMES a different media id (a string
+     * `current_media_id` claim) is not clamped by a duration belonging to
+     * another item (finding syncplay-048, the stale backward-shove); a frame
+     * with no claim — or a non-string one, which makes no claim — keeps the
+     * cached clamp, so the field is no disarm vector for a hostile carrier. The
+     * SPEC §5/M6 consumer clamp duty is inherited by every wrapper that
+     * delegates here. `null` = garbage; each caller drops the frame via its
+     * existing precedent.
      */
     private positionOrDrop;
     /**
      * `group_state` fold position law (LW-042, review `syncplay__crossfe` #4):
      * the SAME bounds {@link positionOrDrop} enforces on command frames — floor
-     * at 0, ceiling at the fold's duration — applied as CLAMPS instead of
+     * at 0, ceiling at the fold's clamp ceiling (the {@link clampDuration}
+     * cache after its fold-time update, S-sp-034) — applied as CLAMPS instead of
      * drops. Commands refuse garbage because a malformed command has no honest
      * producer; the state fold repairs instead, because §10.2's join-adoption
      * law feeds the folded `playback_position` verbatim to every player — a
      * dropped state would freeze the whole room on an entry frame, while a
      * clamped one is honest UX. Non-finite garbage keeps the ratified fallback 0
-     * (M-SYNCPLAY-19 law, re-pinned); an absent/non-finite duration invents no
-     * ceiling.
+     * (M-SYNCPLAY-19 law, re-pinned); a null ceiling (no positive duration
+     * cached for this fold's media id) invents no clamp.
      */
     private static clampedPosition;
     /**

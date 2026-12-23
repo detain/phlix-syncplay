@@ -800,6 +800,22 @@ export class SyncPlayClient {
 
   private group: SyncPlayGroup | null = null;
   /**
+   * S-sp-034 (findings syncplay-047/-048): the position clamp's ceiling as a
+   * PER-MEDIA-ID cache — the last-known POSITIVE `current_media_duration`
+   * together with the `current_media_id` it was reported for, plus the media
+   * id whose refresh keeps it honest. Written ONLY by the `group_state` fold
+   * (the sole producer of both wire fields) and cleared wherever `group`
+   * is cleared. {@link positionOrDrop} and the fold's own
+   * {@link clampedPosition} read this instead of the raw model field, so a
+   * one-shot `duration: 0` fold no longer disarms the clamp (047) and a
+   * media change without a fresh positive duration no longer leaves a stale
+   * ceiling to rubber-band the new item's honest echo backward (048).
+   * Single slot, not a map: only the CURRENT media's clamp is ever
+   * consulted, and the key check is what drops a foreign-media duration.
+   * The invariant `duration > 0` is enforced at the only write site.
+   */
+  private clampDuration: { mediaId: string | null; duration: number } | null = null;
+  /**
    * S-syncplay-25 (finding phlix-syncplay-030): the monotonic-stamp watermark
    * for the opportunistic `group_state` replay guard — the trusted envelope
    * stamp ({@link SyncPlayClient.saneServerStamp}, unit-normalized to ms) of
@@ -1178,6 +1194,10 @@ export class SyncPlayClient {
     // unwinds with the cache for the same reason (S-syncplay-17).
     const groupId = this.group.group_id;
     this.group = null;
+    // S-sp-034: the clamp ceiling describes THIS room's media — it leaves
+    // with the room, so the next adoption starts unclamped, not rubber-banded
+    // by a duration cached for the room just left.
+    this.clampDuration = null;
     this.intendsMembership = false;
     this.dispatch(SYNCPLAY_MESSAGE_TYPES.GROUP_LEAVE, {
       group_id: groupId,
@@ -1785,6 +1805,7 @@ export class SyncPlayClient {
     // fires (the drop itself already freed the slot; §10.1 item 3).
     this.consecutiveUnansweredPings = 0;
     this.group = null;
+    this.clampDuration = null; // S-sp-034: room-scoped ceiling leaves with the room
     this.lastPingSendTime = null;
     this.options.onDisconnect?.();
   }
@@ -1815,6 +1836,7 @@ export class SyncPlayClient {
     this.cancelSeekCoalescing();
     this.timeSync.reset();
     this.group = null;
+    this.clampDuration = null; // S-sp-034: same room-scoped unwind as onDisconnect
     this.lastPingSendTime = null;
   }
 
@@ -2572,25 +2594,31 @@ export class SyncPlayClient {
 
   /**
    * Inbound-position acceptance law (CONSOLIDATED m2 + the M6 clamp arm made
-   * executable): finite, never negative (no honest producer for a <0
-   * position — that frame class already refuses the 0-teleport family, the
-   * sign is the same question), and clamped to the cached group's
-   * `current_media_duration` when one is known — the SPEC §5/M6 consumer
-   * clamp duty inherited by every wrapper that delegates here. `null` =
-   * garbage; each caller drops the frame via its existing precedent.
+   * executable + S-sp-034): finite, never negative (no honest producer for a
+   * <0 position — that frame class already refuses the 0-teleport family, the
+   * sign is the same question), and clamped to {@link clampDuration} — the
+   * last-known POSITIVE duration cached for the current media id, NOT the raw
+   * model field, so a one-shot `duration: 0` fold no longer disarms the clamp
+   * (finding syncplay-047). A frame that NAMES a different media id (a string
+   * `current_media_id` claim) is not clamped by a duration belonging to
+   * another item (finding syncplay-048, the stale backward-shove); a frame
+   * with no claim — or a non-string one, which makes no claim — keeps the
+   * cached clamp, so the field is no disarm vector for a hostile carrier. The
+   * SPEC §5/M6 consumer clamp duty is inherited by every wrapper that
+   * delegates here. `null` = garbage; each caller drops the frame via its
+   * existing precedent.
    */
-  private positionOrDrop(value: unknown): number | null {
+  private positionOrDrop(value: unknown, mediaClaim?: unknown): number | null {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
       return null;
     }
-    const duration = this.group?.current_media_duration;
+    const cached = this.clampDuration;
     if (
-      typeof duration === 'number' &&
-      Number.isFinite(duration) &&
-      duration > 0 &&
-      value > duration
+      cached !== null &&
+      value > cached.duration &&
+      (typeof mediaClaim !== 'string' || mediaClaim === cached.mediaId)
     ) {
-      return duration;
+      return cached.duration;
     }
     return value;
   }
@@ -2598,14 +2626,15 @@ export class SyncPlayClient {
   /**
    * `group_state` fold position law (LW-042, review `syncplay__crossfe` #4):
    * the SAME bounds {@link positionOrDrop} enforces on command frames — floor
-   * at 0, ceiling at the fold's duration — applied as CLAMPS instead of
+   * at 0, ceiling at the fold's clamp ceiling (the {@link clampDuration}
+   * cache after its fold-time update, S-sp-034) — applied as CLAMPS instead of
    * drops. Commands refuse garbage because a malformed command has no honest
    * producer; the state fold repairs instead, because §10.2's join-adoption
    * law feeds the folded `playback_position` verbatim to every player — a
    * dropped state would freeze the whole room on an entry frame, while a
    * clamped one is honest UX. Non-finite garbage keeps the ratified fallback 0
-   * (M-SYNCPLAY-19 law, re-pinned); an absent/non-finite duration invents no
-   * ceiling.
+   * (M-SYNCPLAY-19 law, re-pinned); a null ceiling (no positive duration
+   * cached for this fold's media id) invents no clamp.
    */
   private static clampedPosition(value: unknown, duration: number | null): number {
     const position = SyncPlayClient.finiteOr(value, 0);
@@ -2741,11 +2770,23 @@ export class SyncPlayClient {
     // host_id is authoritative).
     const members = SyncPlayClient.normalizeMembers(group.members, hostId);
 
-    // LW-042 + phlix-syncplay-048: one duration read feeds both model fields —
-    // the position clamp belongs to THIS fold's duration, not the stale cache,
-    // and the read is a DURATION-domain parse: a forged negative folds to null
-    // (clamp disarm closed), so only `> 0` ever invents a ceiling here.
+    // LW-042 + phlix-syncplay-048: the read is a DURATION-domain parse — a
+    // forged negative folds to null exactly like an absent field. S-sp-034
+    // (findings syncplay-047/-048) then keys the clamp to a PER-MEDIA-ID
+    // cache of the last-known POSITIVE duration: a positive fold duration
+    // re-keys the cache to THIS fold's media id; a zero/unknown fold duration
+    // keeps the cache only while the media id is unchanged (a one-shot
+    // `duration: 0` no longer disarms the clamp) and drops it when the id
+    // changes (a stale duration can no longer shove an honest new-media
+    // position backward). The model fields below keep the honest wire values
+    // — no event-shape change; only the clamp ceiling reads the cache.
+    const mediaId = SyncPlayClient.strOrNull(group.current_media_id);
     const duration = SyncPlayClient.nonnegOrNull(group.current_media_duration);
+    if (duration !== null && duration > 0) {
+      this.clampDuration = { mediaId, duration };
+    } else if (this.clampDuration === null || this.clampDuration.mediaId !== mediaId) {
+      this.clampDuration = null;
+    }
 
     // phlix-syncplay-008: frozen at the store — this object is handed to
     // onState and returned by getGroup() by reference, and it becomes the
@@ -2756,9 +2797,12 @@ export class SyncPlayClient {
       members,
       member_count: SyncPlayClient.finiteOrUndefined(group.member_count),
       host_id: hostId,
-      current_media_id: SyncPlayClient.strOrNull(group.current_media_id),
+      current_media_id: mediaId,
       current_media_duration: duration,
-      playback_position: SyncPlayClient.clampedPosition(group.playback_position, duration),
+      playback_position: SyncPlayClient.clampedPosition(
+        group.playback_position,
+        this.clampDuration?.duration ?? null,
+      ),
       playback_state: SyncPlayClient.playbackState(group.playback_state),
       queue: SyncPlayClient.normalizeQueue(group.queue),
       created_at: SyncPlayClient.finiteOrUndefined(group.created_at),
@@ -2888,7 +2932,7 @@ export class SyncPlayClient {
     // concrete jump-to-00:00 command the whole group obeys; the boundary now
     // refuses the frame instead. (A real 0 is finite and passes: this is a
     // type/presence check, not a truthiness check.)
-    const position = this.positionOrDrop(msg.position);
+    const position = this.positionOrDrop(msg.position, msg.current_media_id);
     if (position === null) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
@@ -2924,7 +2968,7 @@ export class SyncPlayClient {
     // M-SYNCPLAY-12: malformed seek positions (missing / non-numeric /
     // non-finite) drop the frame — same law as handlePlayback; defaulting to
     // 0 rewound the group to 00:00 on a frame no server would ever emit.
-    const position = this.positionOrDrop(msg.to_position);
+    const position = this.positionOrDrop(msg.to_position, msg.current_media_id);
     if (position === null) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
@@ -3208,7 +3252,7 @@ export class SyncPlayClient {
     // server_time fallbacks below stay (an ABSENT claim is not a malformed
     // one — a present-but-non-boolean `is_playing` is gated on its own line
     // below, since its default carries meaning).
-    const position = this.positionOrDrop(msg.position);
+    const position = this.positionOrDrop(msg.position, msg.current_media_id);
     if (position === null) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
