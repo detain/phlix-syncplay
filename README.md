@@ -248,8 +248,8 @@ id MUST be the same identity. What that identity is, per carrier:
 
 | Carrier | Stamped identity | Source of truth |
 |---|---|---|
-| Direct `:8097` (WS + REST) | the authenticated **user id** (JWT subject) | server `SyncPlayManager.php:1853`/`:1909` (`your_id = $connection->getUserId()`), `SyncPlayController.php:173`/`:267`/`:305` (S289: "identity is the authenticated JWT subject ONLY"), rebroadcast stamps `:1107-1117`/`:1206-1211` — server tree @ `a63dc0db` |
-| Hub relay `:8804` | a hub-generated **per-connection uuid** | hub `SyncPlayRelayWorker.php:694` + `generateClientId()` `:2766-2779`, echoed as `your_id` at `:2057-2062` — hub tree @ `30012378` |
+| Direct `:8097` (WS + REST) | the authenticated **user id** (JWT subject) | server `SyncPlayManager.php:2081`/`:2140` (`your_id = $memberId`, the connection-derived user), `SyncPlayController.php:170`/`:264` (S289: "identity is the authenticated JWT subject ONLY"), rebroadcast stamps `:1198-1202`/`:1254-1258`/`:1305-1310` — server tree @ `735dba9b` |
+| Hub relay `:8804` | a hub-generated **per-connection uuid** | hub `SyncPlayRelayWorker.php:989` (`$clientId = Ids::uuidV4()` — the old `generateClientId()` helper is gone from the hub tree; SPEC §9.2), echoed as `your_id` at `:2523-2527` — hub tree @ `9338ca09` |
 
 On `:8097` you know the id **before** dialing — your login/auth store holds
 it; pass it to the constructor and assert `yourId === memberId` in `onState`.
@@ -276,12 +276,37 @@ survives `onDisconnect()` — identity is not transport history — while a hub
 re-dial stamps a NEW per-connection uuid, surfacing as a fresh
 `onIdentityMismatch`; re-adopting is the consumer's decision again.
 
+### Models and seams (`@phlix/syncplay` ↔ `@phlix/contracts`)
+
+The identity table above settles ids. Three more surfaces are modeled differently
+on purpose by the two packages, and each has exactly one authoritative side —
+know which before you write a comparison against either model (phlix-syncplay-053):
+
+| Surface | `@phlix/syncplay` (this lib) | `@phlix/contracts` | Authoritative where |
+|---|---|---|---|
+| `playback_state` | **closed** four-name union (`PlaybackState`, `src/messages.ts:115`); inbound garbage folds to `'stopped'` (`playbackState()`, `src/client.ts:2729-2733`, M-SYNCPLAY-19) | **open** union: named set plus a `(string & {})` fallback (`SyncPlayPlaybackState`, `src/SyncPlay.ts:102`) — an unknown value survives typing | the LIB for anything decoded off its socket: `onState` consumers see exactly the four; CONTRACTS for REST/snapshot readers that must not crash on a future fifth state |
+| `members` | **array** model (`SyncPlayGroup.members: SyncPlayMember[]`, `src/messages.ts:173`) — `normalizeMembers` folds the wire dict into it, tolerating the array spelling on re-fed frames (S416) | **dictionary** keyed by member id (`SyncPlayMembersDict`, `src/SyncPlay.ts:61`) — mirrors `GroupState::getState()` | the WIRE is the dict (SPEC §4.1); code reading raw frames uses contracts' shape, code driving `SyncPlayClient` uses the array — never `Array.isArray` a live frame's `members` |
+| queue-item optionality | `media_info` / `added_at` / `added_by` optional (`src/messages.ts:308-312`) | same per-carrier optionality on the dict side | SPEC §4.1's per-carrier item law: `:8097` stamps `added_at`/`added_by` on every item, the `:8804` hub relay OMITS them (absent, never zeroed) — do not assume them on a hub-relayed queue |
+
+**Error-code seam (phlix-syncplay-054).** `phlix-hub` emits its own `hub.*`
+category codes (e.g. `hub.protocol_unsupported`, `SyncPlayRelayWorker.php:1749-1753`
+via `sendCanonicalError()` `:2229-2235`, hub tree @ `9338ca09`) as ordinary
+`syncplay_error` frames on the same `:8804` socket, and they are OUTSIDE
+`SyncPlayErrorCode` (the contracts union covers the server's legacy + dotted-twin
+families, `src/errors.ts:1490`). `onError`'s `_code` is wire-typed `string`, so a
+hub-category code reaches consumers VERBATIM; the `'UNKNOWN'` sentinel is only the
+both-fields-absent arm (`client.ts:3201-3206`), not a fold hub codes pass through.
+Consumer switches over the union MUST therefore carry a default arm.
+
 ### Command repeat policy
 
 A TV remote key held on a seek bar emits **10–30 repeat events/s**, and every
-playback command is a broadcast: the server rebroadcasts each accepted
-`syncplay_playback_play` / `_pause` / `_seek` to **every member** of the group
-(phlix-server `SyncPlayManager.php:1206` @ `a63dc0db`). The server absorbs none of
+playback command is a broadcast: for each accepted
+`syncplay_playback_play` / `_pause` / `_seek` the server runs TWO legs — a
+`broadcastToGroup(..., [$memberId])` fan-out that EXCLUDES the originating
+member, plus (PLAY only) a direct-to-sender confirm of the identical frame
+(phlix-server `SyncPlayManager.php` play `:1198-1208`, pause `:1254-1258`,
+seek `:1305-1310` @ `735dba9b`; SPEC §4.2 "Echo shapes"). The server absorbs none of
 this rate: its only WebSocket limiter guards the CONNECT handshake (30 conns /
 60 s, `RateLimitProfiles::WS_CONNECT`), `JoinPasswordThrottle` guards wrong group
 passwords, and `queue_limit_exceeded` caps media-QUEUE depth — none of them

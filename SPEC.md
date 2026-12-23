@@ -123,7 +123,7 @@ Every message — inbound or outbound — is a single flat JSON object:
 >   clock), NOT a protocol-version arm; do not read it as one.
 >
 > `@phlix/syncplay`'s own `decodeMessage` keys on `protocol_version` PRESENCE
-> only — it is the deprecated-envelope unwrap heuristic (`framing.ts:115-123`,
+> only — it is the deprecated-envelope unwrap heuristic (`framing.ts:134-143`,
 > `!('protocol_version' in record)`) — and inspects the value not at all; the
 > value check is a receiver/server behavior, not a codec behavior. A
 > version-NEGOTIATION or "update required" handshake path is NOT part of the
@@ -132,7 +132,7 @@ Every message — inbound or outbound — is a single flat JSON object:
 >
 > **Receiver-side mirror (LW-049) — value arm TIGHTENED by phlix-syncplay-034.**
 > The library's `handleIncoming` mirrors the `:8097` value law on canonical
-> frames (`src/client.ts:1915-1929`): a present `protocol_version` that is not
+> frames (`src/client.ts:1940-1953`): a present `protocol_version` that is not
 > an integer, or lies OUTSIDE `[1, PROTOCOL_VERSION]` (`1`, `src/messages.ts:75`)
 > — so `0` and every negative stamp too — is refused through the existing
 > `onFrameDropped('malformed')` machinery and never dispatched: no new wire
@@ -522,7 +522,7 @@ your_id?: string           (the recipient's own member id)
 > producers on server and hub and a tolerance story for every client) and is
 > deferred to the contracts wave (`R-SP-W2-05`), not ruled here. Separately, the
 > library's inbound-normalizer currently folds any unknown `playback_state` to
-> `'stopped'` (`client.ts:1346-1349`, M-SYNCPLAY-19); whether it SHOULD instead
+> `'stopped'` (`client.ts:2729-2733`, M-SYNCPLAY-19); whether it SHOULD instead
 > hold last-known or surface a loud "unknown" is a consumer-facing value change
 > (it changes what every consumer's `onState` sees) and is an OWNER design call,
 > not a wire edit — it is left untouched by this document.
@@ -709,7 +709,7 @@ nudge?: {                  (S446 soft-desync correction — directed frames ONLY
 > - **The suggested rate is guidance, never a command the wire enforces.** The
 >   library clamps what it hands the consumer into the honest producer band
 >   `[0.9, 1.1]` and drops anything outside it as fabricated
->   (`client.ts:1299-1304`, `nudgeRateOrUndefined`) — client-side hardening with
+>   (`client.ts:2632-2637`, `nudgeRateOrUndefined`) — client-side hardening with
 >   no wire meaning. A big-drift "seek IS allowed" band, and a fallback for a
 >   consumer that cannot set `playbackRate` at all (the Roku class), are likewise
 >   un-ruled and belong to `R-SP-W2-04`.
@@ -927,7 +927,8 @@ is_stable: boolean         (server TimeSync::isSyncStable())
 > only while that member pings — not a measurement of the client's clock against
 > the server's, and each client's own §5 ping/pong estimator remains THE
 > measurement path: this library's `handleTimeSync()`
-> (`src/client.ts:3337`) forwards the frame verbatim to `onTimeSync` and never
+> (`src/client.ts:3442`, forward at `:3491-3499`) hands the validated frame to
+> `onTimeSync` and never
 > feeds it into its own `TimeSync`. The process-wide aggregate surfaces in the
 > server-internal `getStats()` snapshot as `time_sync_status`
 > (`SyncPlayManager.php:2411` @ `735dba9b`) — stats scaffolding, not a §4 wire
@@ -1008,7 +1009,7 @@ compute:
 
 ```
 rtt    = t4 - t1 - (t3 - t2)
-oneWay = floor(rtt / 2)
+oneWay = trunc(rtt / 2)
 offset = t2 - t1 - oneWay        // classical NTP θ: add offset to local time → server time
 ```
 
@@ -1019,8 +1020,10 @@ phlix-syncplay-016).** `offset` is classical NTP θ:
 was sign-inverted: it ADDS the round-trip delay to the true clock skew, so a
 sample reads the real skew `S` plus `2 · oneWay` (for symmetric-path delay
 `d`, `rtt = 2d`) — a one-sided lead that grows with RTT and makes samples at
-different RTTs irreconcilable. The `floor()` on `oneWay` matches both shipped
-ports' integer-ms law: this library `Math.trunc`s the quotient in
+different RTTs irreconcilable. The `trunc()` on `oneWay` (unified from the
+`floor()` spelling this formula used to carry — equal on the accepted domain,
+since `rtt >= 0` is the admission gate, and `trunc` is the name both shipped
+ports use) matches both shipped ports' integer-ms law: this library `Math.trunc`s the quotient in
 `addSample()` and the server `(int)`-casts it at its own compute site. The
 trailing comment's LAW is unchanged and was always the intent: ADD the
 offset to local time to obtain server time — only after this fix does the
@@ -1100,8 +1103,33 @@ existing server/hub law; no wire shape changes.
   offset sequence cannot drive the rate out of range — a rate `< 1.0` would let
   the adjusted position run backwards for a forward-elapsed interval. The clamp
   is client-side hardening and changes nothing on the wire.
-- **Adjusted position**:
-  `position + (synchronizedNow - serverTime) * driftRate`.
+- **Adjusted position (restated with the worked derivation — phlix-syncplay-051).**
+  The shipped law is `position + (synchronizedNow - serverTime) * driftRate`,
+  `synchronizedNow = now + offset` (`src/time-sync.ts`, `getAdjustedPosition`;
+  the negative-elapsed floor below is part of the law). What each term corrects,
+  derived: each sample's `theta` measures the clock skew `S(t) = serverTime(t) -
+  clientTime(t)` at its own instant, and `offset` is the rtt-weighted mean of the
+  recent window — skew evaluated at the window's weighted centroid `c̄`, not at
+  `now`. So `synchronizedNow` is already drift-ACCUMULATED through `c̄`: the
+  `[serverTime, c̄]` portion of the elapsed is corrected once by the offset
+  itself. Multiplying the WHOLE elapsed by `driftRate` therefore re-applies the
+  window slope across that already-corrected portion — the double-count the
+  review named. Its magnitude is exactly
+  `(driftRate - 1) * (c̄ - serverTime) = 0.1 * slope * (c̄ - serverTime)`
+  `= 0.1 * (skew drift accumulated across the corrected interval)`. At the
+  shipped cadence (`PING_INTERVAL_MS = 30000`, `OFFSET_SAMPLE_COUNT = 5` → the
+  window spans at most 150 s) an honest crystal (tens of ms per hour of skew
+  growth) puts `slope * 150 s` near 1 ms, so the double-counted term is ~0.1 ms;
+  even the clamp extreme (`|driftRate - 1| = 0.01`, a clock running 1% off — no
+  real client) bounds it at `0.01 * 150000 = 1500 ms` of raw elapsed, and that
+  arm is the clamp's own failure domain, not cadence this formula ever sees.
+  Reading, therefore: the formula is law with a NAMED, BOUND error term — the
+  exact correction would scale only the stale tail (`now - c̄`), and scaling the
+  whole elapsed double-counts the head by the sub-second amount derived above.
+  The shipped code scales the whole elapsed and stays the shipped surface: the
+  difference never crosses the wire and no acceptance vector in the table below
+  exercises it. Zero behavior change; this restatement replaces the bare
+  one-liner so the double-count is documented law, not an unspoken defect.
 - **The advance law's input contract (same-instant).** The formula is honest
   only when `position` and `serverTime` describe the SAME instant — §4's
   same-instant law. `:8804` echoes satisfy it (one hub tick drives both
