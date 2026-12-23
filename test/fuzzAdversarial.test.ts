@@ -744,7 +744,13 @@ describe('S-syncplay-40 adversarial fuzz harness (phlix-syncplay-051)', () => {
     expect(slice.map((e) => e.hook)).toEqual(['state']);
     slice = feed(h, ctx, { type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PLAY, member_id: 'other1', position: 10 });
     expect(slice.map((e) => e.hook)).toEqual(['command']);
-    slice = feed(h, ctx, { type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC, member_id: 'other1', position: 10, nudge: { direction: 'ahead', suggested_rate: 0.5 } });
+    // S-sp-007 fixture rotation (disclosed): a nudge frame is DIRECTED — the
+    // emitter stamps it with the recipient's own id (server :1570), so the
+    // addressee must be this client ('me') for the policy to reach it. The
+    // member_id this leg carried before ('other1') is exactly the mis-fanned
+    // shape syncplay-005 now drops; see the foreign-id legs in
+    // test/playbackSyncNudge.test.ts for that law.
+    slice = feed(h, ctx, { type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC, member_id: 'me', position: 10, nudge: { direction: 'ahead', suggested_rate: 0.5 } });
     // suggested_rate out of [0.9,1.1] folds to undefined but the nudge
     // OBJECT itself is still normalized and delivered (present-object law).
     expect(slice.map((e) => e.hook)).toEqual(['playbackSync', 'nudge']);

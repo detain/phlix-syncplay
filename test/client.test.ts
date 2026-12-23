@@ -3020,10 +3020,16 @@ describe('SyncPlayClient — typed boundary guards (W-min124 M-SYNCPLAY-19, revi
       onPlaybackSync: (_m, position, _p, _s, nudge) => syncs.push({ position, nudge }),
     });
     client.handleIncoming(groupStateMessage('host1', 'me')); // LW-044: seed the room the honest fan-out producer broadcasts into
+    // S-sp-007 fixture rotation (disclosed): a `nudge` rides a DIRECTED frame
+    // the server stamps with the recipient's own id (phlix-server
+    // `SyncPlayManager.php:1570` @84e55800), so the addressee here is this
+    // client. The id this leg carried before ('other') is the mis-fanned
+    // shape syncplay-005 now drops at the gate; the per-field narrowing this
+    // leg pins is a delivery-side law measured on a frame that still delivers.
     client.handleIncoming({
       type: SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC,
       protocol_version: 1,
-      member_id: 'other',
+      member_id: 'me',
       position: 10,
       is_playing: true,
       server_time: 1000,

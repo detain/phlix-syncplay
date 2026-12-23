@@ -612,7 +612,14 @@ nudge?: {                  (S446 soft-desync correction — directed frames ONLY
 > applies `suggested_rate` as playRate instead of seeking. The library
 > delivers it as the optional 5th argument of `onPlaybackSync`; on every
 > frame that carried none — echo and hub alike — the argument is `undefined`,
-> never a fabricated zero object.
+> never a fabricated zero object. Directed means ADDRESSED: because the
+> emitter stamps the frame with the recipient's own id, the receive boundary
+> re-checks it (`client.ts` `handlePlaybackSync`, syncplay-005) — a `nudge`
+> riding a frame whose `member_id` is not this client's is dropped whole
+> (5th argument `undefined`, `onNudge` silent, the frame's state half still
+> delivered and the frame NOT refused), so a carrier that mis-fans one
+> directed frame cannot put every member in the room on a foreign member's
+> rate correction.
 
 > **Nudge exit-side law (observed; era `phlix-server` @ `98d7f691`).** The
 > `nudge` object is the ENTIRE drift story on this wire today, and its

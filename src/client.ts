@@ -411,9 +411,13 @@ export interface SyncPlayClientOptions {
    * the SAME frame family: defined only on the directed out-of-sync frame the
    * `:8097` server unicasts to the drifting member (phlix-server
    * `SyncPlayManager.php:1569-1585` @84e55800 — its own echo and every hub-relay frame
-   * leave it `undefined`, absent ≠ zeroed, SPEC §4/§8.4). On a directed frame
-   * `_memberId` is THIS client's id and the four state args carry the same
-   * authoritative group state as the echo; apply `nudge.suggested_rate`
+   * leave it `undefined`, absent ≠ zeroed, SPEC §4.2/§8.4). Directed means
+   * ADDRESSED: the emitter stamps the frame with the recipient's own id
+   * (:1570), and the boundary re-checks it — a `nudge` riding a frame whose
+   * `member_id` is NOT this client's is dropped whole (syncplay-005), so the
+   * argument is `undefined` there exactly as it is on an echo. On a directed
+   * frame `_memberId` is THIS client's id and the four state args carry the
+   * same authoritative group state as the echo; apply `nudge.suggested_rate`
    * instead of seeking (the server's "nudge, never seek" policy).
    *
    * Implementing the policy on this callback is possible but was
@@ -447,7 +451,11 @@ export interface SyncPlayClientOptions {
    *
    * `_memberId` is the frame's `member_id`: per wire law the DRIFTING
    * MEMBER's own id on a directed frame (recipient is the one nudged,
-   * `SyncPlayManager.php:1570` @84e55800). `_nudge` is the SAME normalized object
+   * `SyncPlayManager.php:1570` @84e55800). The boundary enforces that
+   * addressing (syncplay-005): a `nudge` riding a frame stamped with ANY
+   * OTHER id fires NOTHING here — the policy is addressed to one member, and
+   * a carrier that mis-fans a directed frame must not put the whole room on
+   * a foreign member's rate correction. `_nudge` is the SAME normalized object
    * delivered as the 5th {@link onPlaybackSync} argument (per-field
    * narrowing, every field optional). Ordering: fires after
    * `onPlaybackSync` for the same frame; like every callback here it is
@@ -2872,7 +2880,27 @@ export class SyncPlayClient {
     // owner-ruled "nudge, never seek" correction at all. Delivered as the
     // 5th (additive, BREAKING-free) argument; `undefined` whenever the frame
     // carried none — the group echo and every hub-relay frame.
-    const nudge = SyncPlayClient.normalizeNudge(msg.nudge);
+    //
+    // syncplay-005 (S-sp-007): DIRECTED-FRAME IDENTITY TEST. A nudge is rate
+    // policy addressed to exactly one member, and the frame names that member
+    // — the emitter stamps the directed frame with the RECIPIENT's own id
+    // (`SyncPlayManager.php:1570` @84e55800, "the recipient is the one
+    // nudged"), which is why {@link PlaybackSyncPayload} spells the identifier
+    // as "`member_id === your id` + `nudge` present" and SPEC §4.2 scopes the
+    // object to "directed frames ONLY". The handler already refused a
+    // non-string `member_id` (LW-041b above) — the field's TYPE was gated and
+    // its BEARER was not, so a carrier that mis-fans one directed frame to the
+    // room handed EVERY member a foreign member's correction to act on. The
+    // gate drops the policy and keeps the report: this type is a server-echoed
+    // STATE report the whole room consumes (S294 re-anchor law, sender
+    // included), so the four state args still flow, and the frame is not
+    // malformed — `onFrameDropped` stays out of it. An un-addressed nudge
+    // degrades to exactly the shape an echo already has: `undefined`, never a
+    // narrowed shell (drop WHOLE, not per-field — nothing invented). Keyed on
+    // the CURRENT id, so a SPEC §9.2 `adoptServerIdentity` follows it like
+    // every other identity decision here (isHost, the echo suppressions).
+    const nudge =
+      senderId === this.memberId ? SyncPlayClient.normalizeNudge(msg.nudge) : undefined;
     this.options.onPlaybackSync?.(senderId, position, isPlaying, serverTime, nudge);
     // phlix-syncplay-017: the dedicated un-missable policy hook. Fires ONLY
     // when the frame carried a nudge (narrowed to an object); echo/hub

@@ -386,3 +386,152 @@ describe('S-syncplay-14 — dedicated onNudge hook: the S446 policy is un-missab
     expect(events).toEqual([{ hook: 'dropped', reason: 'malformed' }]);
   });
 });
+
+/**
+ * S-sp-007 (finding phlix-syncplay-005) — the DIRECTED-FRAME IDENTITY TEST.
+ *
+ * A `nudge` is rate policy addressed to exactly ONE member. Both the wire and
+ * this library's own published types say so: the `:8097` emitter stamps the
+ * directed frame with the RECIPIENT's id (phlix-server
+ * `SyncPlayManager.php:1570` @84e55800 — "the recipient is the one nudged"),
+ * {@link PlaybackSyncPayload} spells the identifier as
+ * "`member_id === your id` + `nudge` present identifies the directed frame"
+ * (src/messages.ts:375-377), and SPEC §4.2 scopes the object to "directed
+ * frames ONLY". `handlePlaybackSync` nevertheless normalized whatever the key
+ * held with no identity test at all — while the SAME handler already refuses a
+ * non-string `member_id` (LW-041b), i.e. it gated the field's TYPE and never
+ * its BEARER. On a healthy wire the difference is invisible (no producer
+ * unicasts a correction to a non-recipient); on a buggy or hostile carrier
+ * that mis-fans one directed frame to the room, EVERY member applies a foreign
+ * member's rate correction at once.
+ *
+ * The tightening therefore changes no event SHAPE: a frame this client is not
+ * the addressee of simply keeps the treatment an echo already has — 5th
+ * argument `undefined` (the normalized value dropped, never a narrowed shell),
+ * `onNudge` silent. Its STATE half still delivers untouched, because the
+ * re-anchor law (S294: this type is a server-echoed report every member
+ * consumes, sender included) is about position, not policy — and the frame is
+ * not refused, so `onFrameDropped` stays out of it.
+ */
+describe('S-sp-007 — the nudge is gated on the directed-frame identity: foreign stamp, no policy', () => {
+  type GatedEvent =
+    | {
+        hook: 'sync';
+        memberId: string;
+        position: number;
+        isPlaying: boolean;
+        serverTime: number;
+        nudgeReceived: boolean;
+        nudge: PlaybackSyncNudge | undefined;
+      }
+    | { hook: 'nudge'; memberId: string; nudge: PlaybackSyncNudge }
+    | { hook: 'dropped'; reason: unknown };
+
+  function makeGatedClient(memberId: string) {
+    const events: GatedEvent[] = [];
+    const client = new SyncPlayClient({
+      send: () => {},
+      now: () => 1000,
+      memberId,
+      memberName: 'Tester',
+      onFrameDropped: (reason) => events.push({ hook: 'dropped', reason }),
+      onPlaybackSync: (mid, position, isPlaying, serverTime, nudge) =>
+        events.push({
+          hook: 'sync',
+          memberId: mid,
+          position,
+          isPlaying,
+          serverTime,
+          nudgeReceived: nudge !== undefined,
+          nudge,
+        }),
+      onNudge: (mid, nudge) => events.push({ hook: 'nudge', memberId: mid, nudge }),
+    });
+    // LW-044 grouped-delivery premise + unknown-duration room (see makeClient).
+    client.handleIncoming({
+      type: SYNCPLAY_MESSAGE_TYPES.GROUP_STATE,
+      protocol_version: 1,
+      your_id: memberId,
+      group: { group_id: 'sp_nudge_room', host_id: 'host-1', members: [] },
+    });
+    return { client, events };
+  }
+
+  /** The emitter's OWN bytes, delivered to the wrong pair of eyes. */
+  it('a directed frame mis-fanned to a non-recipient delivers NO nudge and fires NO onNudge', () => {
+    const { client, events } = makeGatedClient('innocent-1');
+    feed(client, DIRECTED_NUDGE_BEHIND); // member_id 'drifter-1' — not this client
+
+    // RED before the gate: the room got ['sync','nudge'] — a policy it was
+    // never addressed.
+    expect(events.map((e) => e.hook)).toEqual(['sync']);
+    const sync = events[0] as Extract<GatedEvent, { hook: 'sync' }>;
+    expect(sync.nudgeReceived, 'foreign nudge still flowed out the 5th arg (syncplay-005)').toBe(false);
+    expect(sync.nudge).toBeUndefined();
+  });
+
+  it('the state half of that frame still delivers — the gate drops the policy, not the report', () => {
+    const { client, events } = makeGatedClient('innocent-1');
+    feed(client, DIRECTED_NUDGE_BEHIND);
+
+    const sync = events[0] as Extract<GatedEvent, { hook: 'sync' }>;
+    expect(sync.memberId).toBe('drifter-1');
+    expect(sync.position).toBe(90000);
+    expect(sync.isPlaying).toBe(true);
+    // :8097 seconds → ms normalization is a state law, untouched by the gate.
+    expect(sync.serverTime).toBe(1788300111000);
+  });
+
+  it('a gated nudge is not a refused frame: onFrameDropped stays silent', () => {
+    const { client, events } = makeGatedClient('innocent-1');
+    feed(client, DIRECTED_NUDGE_BEHIND);
+
+    expect(events.filter((e) => e.hook === 'dropped')).toEqual([]);
+  });
+
+  it('a partial nudge on a foreign frame is dropped WHOLE — no narrowed shell leaks past the gate', () => {
+    const { client, events } = makeGatedClient('innocent-1');
+    feed(
+      client,
+      envelope({
+        member_id: 'drifter-1',
+        position: 1000,
+        is_playing: false,
+        server_time: 1788300111,
+        nudge: { drift_ms: 2500, direction: 'behind' },
+      }),
+    );
+
+    // Pre-gate this was `{ drift_ms: 2500, direction: 'behind', … }` — the
+    // narrowing ran on a frame the client has no business acting on.
+    expect((events[0] as Extract<GatedEvent, { hook: 'sync' }>).nudge).toBeUndefined();
+    expect(events.map((e) => e.hook)).toEqual(['sync']);
+  });
+
+  it('own-id delivery is UNCHANGED: the addressee still gets one shared object on both surfaces', () => {
+    const { client, events } = makeGatedClient('drifter-1');
+    feed(client, DIRECTED_NUDGE_BEHIND);
+
+    expect(events.map((e) => e.hook)).toEqual(['sync', 'nudge']);
+    const sync = events[0] as Extract<GatedEvent, { hook: 'sync' }>;
+    const nudgeEvent = events[1] as Extract<GatedEvent, { hook: 'nudge' }>;
+    expect(nudgeEvent.nudge).toBe(sync.nudge);
+    expect(nudgeEvent.nudge).toEqual({
+      drift_ms: 3500,
+      direction: 'behind',
+      suggested_rate: 1.1,
+      tolerance_ms: 2000,
+      cooldown_ms: 1000,
+    });
+  });
+
+  it('the gate keys on the CURRENT identity, not the ctor id (SPEC §9.2 adoption seam)', () => {
+    const { client, events } = makeGatedClient('relay-1');
+    // A hub re-dial re-stamps the member; every identity decision follows the
+    // adopted id (adoptServerIdentity docblock) — this gate is one of them.
+    expect(client.adoptServerIdentity('drifter-1')).toBe(true);
+    feed(client, DIRECTED_NUDGE_BEHIND);
+
+    expect(events.map((e) => e.hook)).toEqual(['sync', 'nudge']);
+  });
+});

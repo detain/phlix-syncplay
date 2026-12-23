@@ -870,7 +870,7 @@ var T = 250, E = 2e3, D = 4e12, O = 4e12, k = .5, A = 2, j = class t {
 			(u = (d = this.options).onFrameDropped) == null || u.call(d, "malformed", e);
 			return;
 		}
-		let f = typeof e.is_playing == "boolean" && e.is_playing, p = t.serverTimeOrNow(e.server_time, () => this.getSynchronizedTime()), m = t.normalizeNudge(e.nudge);
+		let f = typeof e.is_playing == "boolean" && e.is_playing, p = t.serverTimeOrNow(e.server_time, () => this.getSynchronizedTime()), m = c === this.memberId ? t.normalizeNudge(e.nudge) : void 0;
 		if ((n = (r = this.options).onPlaybackSync) == null || n.call(r, c, l, f, p, m), m !== void 0) {
 			var h, g;
 			(h = (g = this.options).onNudge) == null || h.call(g, c, m);

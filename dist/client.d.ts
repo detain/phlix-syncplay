@@ -371,9 +371,13 @@ export interface SyncPlayClientOptions {
      * the SAME frame family: defined only on the directed out-of-sync frame the
      * `:8097` server unicasts to the drifting member (phlix-server
      * `SyncPlayManager.php:1569-1585` @84e55800 — its own echo and every hub-relay frame
-     * leave it `undefined`, absent ≠ zeroed, SPEC §4/§8.4). On a directed frame
-     * `_memberId` is THIS client's id and the four state args carry the same
-     * authoritative group state as the echo; apply `nudge.suggested_rate`
+     * leave it `undefined`, absent ≠ zeroed, SPEC §4.2/§8.4). Directed means
+     * ADDRESSED: the emitter stamps the frame with the recipient's own id
+     * (:1570), and the boundary re-checks it — a `nudge` riding a frame whose
+     * `member_id` is NOT this client's is dropped whole (syncplay-005), so the
+     * argument is `undefined` there exactly as it is on an echo. On a directed
+     * frame `_memberId` is THIS client's id and the four state args carry the
+     * same authoritative group state as the echo; apply `nudge.suggested_rate`
      * instead of seeking (the server's "nudge, never seek" policy).
      *
      * Implementing the policy on this callback is possible but was
@@ -401,7 +405,11 @@ export interface SyncPlayClientOptions {
      *
      * `_memberId` is the frame's `member_id`: per wire law the DRIFTING
      * MEMBER's own id on a directed frame (recipient is the one nudged,
-     * `SyncPlayManager.php:1570` @84e55800). `_nudge` is the SAME normalized object
+     * `SyncPlayManager.php:1570` @84e55800). The boundary enforces that
+     * addressing (syncplay-005): a `nudge` riding a frame stamped with ANY
+     * OTHER id fires NOTHING here — the policy is addressed to one member, and
+     * a carrier that mis-fans a directed frame must not put the whole room on
+     * a foreign member's rate correction. `_nudge` is the SAME normalized object
      * delivered as the 5th {@link onPlaybackSync} argument (per-field
      * narrowing, every field optional). Ordering: fires after
      * `onPlaybackSync` for the same frame; like every callback here it is
