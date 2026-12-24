@@ -986,7 +986,7 @@ details?: object
 > - **SCREAMING_SNAKE — the per-handler codes that predate the registry:**
 >   `NOT_AUTHENTICATED` (connection-level gate `MessageHandler.php:179` plus
 >   every server-derived-identity arm, e.g. `SyncPlayManager.php:1169`,
->   `:1918`), `NOT_IN_GROUP` (`:1177` and siblings), `NOT_HOST` (`:1182` and
+>   `:1912`), `NOT_IN_GROUP` (`:1177` and siblings), `NOT_HOST` (`:1182` and
 >   siblings), `UNKNOWN_MESSAGE` (`:679`), `INVALID_NEW_HOST` (`:1657`),
 >   `MEMBER_NOT_FOUND` (`:1662`), `SAME_HOST` (`:1667`), `HANDLER_ERROR`
 >   (`MessageHandler.php:284` — the R17-03 fixed generic reply, logged cause
@@ -1564,7 +1564,7 @@ frame is otherwise parsed whole into memory.
 by phlix-server-auth-050, 2026-12-01).** `PHLIX_WS_QUERY_TOKEN` is read once at
 boot (restart-class) and adjudicated by `QueryTokenGatePolicy::envTierAllows()` —
 `phlix-server/src/Server/WebSocket/QueryTokenGatePolicy.php:199-213` (precedence
-docblock `:35-63`), era `phlix-server` @ `4c5bd6a0`. Of the SET values only
+docblock `:35-70`), era `phlix-server` @ `4c5bd6a0`. Of the SET values only
 `allow` or `true` allow — case- and trim-tolerant, so `ALLOW` and ` deny ` land
 exactly where spelled — `deny` refuses, and **every other word refuses**: `off`,
 `false`, `0`, `disabled`, any typo all deny, each with one bounded boot warning
@@ -1579,8 +1579,9 @@ refused should check the boot log for that warning rather than assume the value
 took. The admin-row tier beneath it already denied on anything unusable
 (`allowsQueryCarrier()`, `:148-187`; the `auth.ws_query_token` row key const
 `:99`), and shipped PHASE B default stays DENY. The estate law doc
-`phlix-server/docs/dev/WEBSOCKET_AUTH_CARRIERS.md` §"The query-carrier gate"
-carries the same posture — this spec and that doc are now on the same side.
+`phlix-server/docs/dev/WEBSOCKET_AUTH_CARRIERS.md` §"Server-side retirement
+gate (CP-007 + CP-024, COOKIE-DESIGN.md §4.1)" carries the same posture — this
+spec and that doc are now on the same side.
 
 **Room-vocabulary dialect on `:8804` (owner decision #14, phlix-hub
 `cc1e128`).** The relay's room lane now serves this canonical §3 catalog. A
