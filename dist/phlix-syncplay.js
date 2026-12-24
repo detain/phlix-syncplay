@@ -340,24 +340,30 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 		if (this.group === null) return !1;
 		this.cancelSeekCoalescing();
 		let t = this.group.group_id;
-		return this.group = null, this.clampDuration = null, this.intendsMembership = !1, this.dispatch(e.GROUP_LEAVE, {
+		this.group = null, this.clampDuration = null, this.intendsMembership = !1;
+		let n = {
 			group_id: t,
 			member_id: this.memberId
-		}), !0;
+		};
+		return this.dispatch(e.GROUP_LEAVE, n), !0;
 	}
 	sendPlay(n) {
-		return t.assertPosition("position", n), this.group !== null && (this.dispatch(e.PLAYBACK_PLAY, u({
+		if (t.assertPosition("position", n), this.group === null) return !1;
+		let r = u({
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			position: n
-		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {})), !0);
+		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {});
+		return this.dispatch(e.PLAYBACK_PLAY, r), !0;
 	}
 	sendPause(n) {
-		return t.assertPosition("position", n), this.group !== null && (this.dispatch(e.PLAYBACK_PAUSE, u({
+		if (t.assertPosition("position", n), this.group === null) return !1;
+		let r = u({
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			position: n
-		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {})), !0);
+		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {});
+		return this.dispatch(e.PLAYBACK_PAUSE, r), !0;
 	}
 	sendSeek(e, n) {
 		return t.assertPosition("fromPosition", e), t.assertPosition("toPosition", n), this.group === null ? !1 : this.seekWindowOpen ? (this.pendingSeek = {
@@ -373,12 +379,14 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 		return !Number.isFinite(n) || n < 0 ? !1 : this.sendSeek(n, e);
 	}
 	dispatchSeek(t, n) {
-		this.group !== null && this.dispatch(e.PLAYBACK_SEEK, u({
+		if (this.group === null) return;
+		let r = u({
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			from_position: t,
 			to_position: n
-		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {}));
+		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {});
+		this.dispatch(e.PLAYBACK_SEEK, r);
 	}
 	openSeekWindow() {
 		this.seekWindowOpen = !0, this.seekWindowDeadlineMs = Math.trunc(this.now()) + this.seekThrottleMs, this.seekFlushTimer = setTimeout(() => {
@@ -401,12 +409,14 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 		this.pendingSeek = null, this.seekFlushTimer !== null && (clearTimeout(this.seekFlushTimer), this.seekFlushTimer = null), this.seekWindowOpen = !1;
 	}
 	reportPosition(n, r) {
-		return t.assertPosition("position", n), this.group !== null && (this.dispatch(e.PLAYBACK_SYNC, u({
+		if (t.assertPosition("position", n), this.group === null) return !1;
+		let i = u({
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			position: n,
 			is_playing: r
-		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {})), !0);
+		}, this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {});
+		return this.dispatch(e.PLAYBACK_SYNC, i), !0;
 	}
 	listGroups() {
 		return !this.destroyed && (this.dispatch(e.GROUP_LIST, {}), !0);
@@ -419,43 +429,52 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 			let t = { media_id: e.media_id };
 			e.media_info !== void 0 && (t.media_info = e.media_info), n.push(t);
 		}
-		return this.group !== null && (this.dispatch(e.PLAYBACK_QUEUE, {
+		if (this.group === null) return !1;
+		let r = {
 			group_id: this.group.group_id,
 			queue: n
-		}), !0);
+		};
+		return this.dispatch(e.PLAYBACK_QUEUE, r), !0;
 	}
 	transferHost(t) {
 		if (typeof t != "string" || t === "") throw TypeError("SyncPlayClient: newHostId must be a non-empty string");
-		return this.group !== null && (this.dispatch(e.HOST_TRANSFER, {
+		if (this.group === null) return !1;
+		let n = {
 			group_id: this.group.group_id,
 			current_host_id: this.memberId,
 			new_host_id: t
-		}), !0);
+		};
+		return this.dispatch(e.HOST_TRANSFER, n), !0;
 	}
 	sendChat(t) {
-		return this.group !== null && (this.dispatch(e.CHAT, {
+		if (this.group === null) return !1;
+		let n = {
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			message: t
-		}), !0);
+		};
+		return this.dispatch(e.CHAT, n), !0;
 	}
 	sendTyping(t) {
-		return this.group !== null && (this.dispatch(e.TYPING, {
+		if (this.group === null) return !1;
+		let n = {
 			group_id: this.group.group_id,
 			member_id: this.memberId,
 			is_typing: t
-		}), !0);
+		};
+		return this.dispatch(e.TYPING, n), !0;
 	}
 	pingTime() {
 		if (this.destroyed) return;
 		let t = Math.trunc(this.now());
-		if (C(this.lastPingSendTime, t)) {
-			if (this.lastPingSendTime !== null && (this.consecutiveUnansweredPings += 1, this.consecutiveUnansweredPings === D)) {
-				var n, r;
-				(n = (r = this.options).onSyncDegraded) == null || n.call(r, this.consecutiveUnansweredPings, "unanswered_ping");
-			}
-			this.lastPingSendTime = t, this.pingEpoch = this.connectionEpoch, this.dispatch(e.TIME_PING, { client_time: t });
+		if (!C(this.lastPingSendTime, t)) return;
+		if (this.lastPingSendTime !== null && (this.consecutiveUnansweredPings += 1, this.consecutiveUnansweredPings === D)) {
+			var n, r;
+			(n = (r = this.options).onSyncDegraded) == null || n.call(r, this.consecutiveUnansweredPings, "unanswered_ping");
 		}
+		this.lastPingSendTime = t, this.pingEpoch = this.connectionEpoch;
+		let i = { client_time: t };
+		this.dispatch(e.TIME_PING, i);
 	}
 	requestTimeSync() {
 		return !this.destroyed && (this.dispatch(e.TIME_SYNC, {}), !0);
@@ -543,7 +562,7 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 	handleTimePong(e) {
 		let n = this.lastPingSendTime;
 		if (n === null) return;
-		let r = e, i = typeof r.client_time == "number" && Number.isFinite(r.client_time) ? r.client_time : null;
+		let r = t.fields(e), i = typeof e.client_time == "number" && Number.isFinite(e.client_time) ? e.client_time : null;
 		if (i !== null && i !== n || this.pingEpoch !== this.connectionEpoch) return;
 		this.consecutiveUnansweredPings = 0;
 		let a = Math.trunc(this.now()), o = i == null ? n : i;
@@ -684,85 +703,88 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 			(o = (s = this.options).onFrameDropped) == null || o.call(s, "malformed", e);
 			return;
 		}
-		let c = e, l = c.group;
-		if (typeof l != "object" || !l) {
-			var u, d;
-			(u = (d = this.options).onFrameDropped) == null || u.call(d, "malformed", e);
+		let c = e.group;
+		if (typeof c != "object" || !c) {
+			var l, u;
+			(l = (u = this.options).onFrameDropped) == null || l.call(u, "malformed", e);
 			return;
 		}
-		if (typeof l.group_id != "string") {
-			var f, p;
-			(f = (p = this.options).onFrameDropped) == null || f.call(p, "malformed", e);
+		let d = { group: c };
+		typeof e.your_id == "string" && (d.your_id = e.your_id);
+		let f = d.group;
+		if (typeof f.group_id != "string") {
+			var p, m;
+			(p = (m = this.options).onFrameDropped) == null || p.call(m, "malformed", e);
 			return;
 		}
-		let m = l.members, h = Array.isArray(m) ? m.length : typeof m == "object" && m ? Object.keys(m).length : -1;
-		if (h < 0) {
-			var g, _;
-			(g = (_ = this.options).onFrameDropped) == null || g.call(_, "malformed", e);
+		let h = f.members, g = Array.isArray(h) ? h.length : typeof h == "object" && h ? Object.keys(h).length : -1;
+		if (g < 0) {
+			var _, v;
+			(_ = (v = this.options).onFrameDropped) == null || _.call(v, "malformed", e);
 			return;
 		}
-		if (h > 256) {
-			var v, y;
-			t.logCapFired("members", 256, h), (v = (y = this.options).onFrameDropped) == null || v.call(y, "malformed", e);
+		if (g > 256) {
+			var y, b;
+			t.logCapFired("members", 256, g), (y = (b = this.options).onFrameDropped) == null || y.call(b, "malformed", e);
 			return;
 		}
-		if (Array.isArray(l.queue) && l.queue.length > 2048) {
-			var b, x;
-			t.logCapFired("queue", P, l.queue.length), (b = (x = this.options).onFrameDropped) == null || b.call(x, "malformed", e);
+		if (Array.isArray(f.queue) && f.queue.length > 2048) {
+			var x, S;
+			t.logCapFired("queue", P, f.queue.length), (x = (S = this.options).onFrameDropped) == null || x.call(S, "malformed", e);
 			return;
 		}
-		let S = l.group_id, C = t.strOrNull(l.host_id), w = t.saneServerStamp(e.timestamp);
-		if (w !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === S && this.stateFoldStamp.stampMs - w > O) {
-			var T, E;
-			(T = (E = this.options).onFrameDropped) == null || T.call(E, "malformed", e);
+		let C = f.group_id, w = t.strOrNull(f.host_id), T = t.saneServerStamp(e.timestamp);
+		if (T !== void 0 && this.stateFoldStamp !== null && this.stateFoldStamp.groupId === C && this.stateFoldStamp.stampMs - T > O) {
+			var E, D;
+			(E = (D = this.options).onFrameDropped) == null || E.call(D, "malformed", e);
 			return;
 		}
-		this.group !== null && this.group.group_id !== S && (this.cancelSeekCoalescing(), this.clampDuration = null);
-		let D = this.group, k = t.normalizeMembers(l.members, C), A = t.strOrNull(l.current_media_id), j = t.nonnegOrNull(l.current_media_duration);
-		j !== null && j > 0 ? this.clampDuration = {
-			mediaId: A,
-			duration: j
-		} : (this.clampDuration === null || this.clampDuration.mediaId !== A) && (this.clampDuration = null);
-		let M = {
-			group_id: S,
-			group_name: t.strOr(l.group_name, ""),
-			members: k,
-			host_id: C,
-			current_media_id: A,
-			current_media_duration: j,
-			playback_position: t.clampedPosition(l.playback_position, (n = (r = this.clampDuration) == null ? void 0 : r.duration) == null ? null : n),
-			playback_state: t.playbackState(l.playback_state)
-		}, N = t.finiteOrUndefined(l.member_count);
-		N !== void 0 && (M.member_count = N);
-		let F = t.normalizeQueue(l.queue);
-		F !== void 0 && (M.queue = F);
-		let I = t.finiteOrUndefined(l.created_at);
-		I !== void 0 && (M.created_at = I);
-		let L = t.finiteOrUndefined(l.last_activity_at);
-		L !== void 0 && (M.last_activity_at = L), this.group = t.freezeGroup(M);
-		let R = this.pendingSeek;
-		if (R !== null) {
+		this.group !== null && this.group.group_id !== C && (this.cancelSeekCoalescing(), this.clampDuration = null);
+		let k = this.group, A = t.normalizeMembers(f.members, w), j = t.strOrNull(f.current_media_id), M = t.nonnegOrNull(f.current_media_duration);
+		M !== null && M > 0 ? this.clampDuration = {
+			mediaId: j,
+			duration: M
+		} : (this.clampDuration === null || this.clampDuration.mediaId !== j) && (this.clampDuration = null);
+		let N = {
+			group_id: C,
+			group_name: t.strOr(f.group_name, ""),
+			members: A,
+			host_id: w,
+			current_media_id: j,
+			current_media_duration: M,
+			playback_position: t.clampedPosition(f.playback_position, (n = (r = this.clampDuration) == null ? void 0 : r.duration) == null ? null : n),
+			playback_state: t.playbackState(f.playback_state)
+		}, F = t.finiteOrUndefined(f.member_count);
+		F !== void 0 && (N.member_count = F);
+		let I = t.normalizeQueue(f.queue);
+		I !== void 0 && (N.queue = I);
+		let L = t.finiteOrUndefined(f.created_at);
+		L !== void 0 && (N.created_at = L);
+		let R = t.finiteOrUndefined(f.last_activity_at);
+		R !== void 0 && (N.last_activity_at = R), this.group = t.freezeGroup(N);
+		let z = this.pendingSeek;
+		if (z !== null) {
 			let e = this.group.playback_position;
-			(R.to >= R.from ? e >= R.to : e <= R.to) && this.cancelSeekCoalescing();
+			(z.to >= z.from ? e >= z.to : e <= z.to) && this.cancelSeekCoalescing();
 		}
-		if (w === void 0 ? this.stateFoldStamp !== null && this.stateFoldStamp.groupId !== S && (this.stateFoldStamp = null) : this.stateFoldStamp = {
-			groupId: S,
-			stampMs: w
-		}, D !== null && D.group_id === S) {
-			let e = new Set(k.map((e) => e.id));
-			for (let t of D.members) if (!e.has(t.id)) {
-				var z, B;
-				(z = (B = this.options).onMemberLeft) == null || z.call(B, {
+		if (T === void 0 ? this.stateFoldStamp !== null && this.stateFoldStamp.groupId !== C && (this.stateFoldStamp = null) : this.stateFoldStamp = {
+			groupId: C,
+			stampMs: T
+		}, k !== null && k.group_id === C) {
+			let e = new Set(A.map((e) => e.id));
+			for (let t of k.members) if (!e.has(t.id)) {
+				var B, V;
+				(B = (V = this.options).onMemberLeft) == null || B.call(V, {
 					id: t.id,
 					name: t.name
 				});
 			}
 		}
-		(i = (a = this.options).onState) == null || i.call(a, this.group, typeof c.your_id == "string" ? c.your_id : void 0);
-		let V = c.your_id;
-		if (typeof V == "string" && V !== this.memberId) {
-			var H, U;
-			(H = (U = this.options).onIdentityMismatch) == null || H.call(U, V, this.memberId);
+		(i = (a = this.options).onState) == null || i.call(a, this.group, typeof d.your_id == "string" ? d.your_id : void 0);
+		let H = d.your_id;
+		if (typeof H == "string" && H !== this.memberId) {
+			var U, W;
+			(U = (W = this.options).onIdentityMismatch) == null || U.call(W, H, this.memberId);
 		}
 	}
 	handlePlayback(e, n) {
@@ -819,7 +841,7 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 	}
 	handleHostElect(e) {
 		var n, r;
-		let i = e, a = t.strOrNull(i.elected_id);
+		let i = t.fields(e), a = t.strOrNull(i.elected_id);
 		if (this.group !== null) {
 			let e = typeof i.elected_by == "string" && i.elected_by !== "" ? i.elected_by : null, n = this.group, r = e !== null && e !== this.memberId ? n.members.filter((t) => t.id !== e) : n.members;
 			if (r.length !== n.members.length) {
@@ -841,27 +863,27 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 		(n = (r = this.options).onHostChanged) == null || n.call(r, a);
 	}
 	handleInfo(e) {
-		let t = e;
-		if (this.group !== null && typeof t.member_id == "string" && typeof t.member_name == "string") {
-			var n, r;
-			(n = (r = this.options).onMemberJoined) == null || n.call(r, {
-				id: t.member_id,
-				name: t.member_name
+		let n = t.fields(e);
+		if (this.group !== null && typeof n.member_id == "string" && typeof n.member_name == "string") {
+			var r, i;
+			(r = (i = this.options).onMemberJoined) == null || r.call(i, {
+				id: n.member_id,
+				name: n.member_name
 			});
 		}
-		if (typeof t.message == "string") {
-			var i, a;
-			(i = (a = this.options).onInfo) == null || i.call(a, t.message);
+		if (typeof n.message == "string") {
+			var a, o;
+			(a = (o = this.options).onInfo) == null || a.call(o, n.message);
 		}
 	}
 	handleError(e) {
-		var t, n;
-		let r = e, i = typeof r.error_code == "string" ? r.error_code : typeof r.code == "string" ? r.code : "UNKNOWN", a = typeof r.message == "string" ? r.message : "Unknown error", o = typeof r.details == "object" && r.details !== null && !Array.isArray(r.details) ? r.details : void 0;
-		(t = (n = this.options).onError) == null || t.call(n, i, a, o);
+		var n, r;
+		let i = t.fields(e), a = typeof i.error_code == "string" ? i.error_code : typeof i.code == "string" ? i.code : "UNKNOWN", o = typeof i.message == "string" ? i.message : "Unknown error", s = typeof i.details == "object" && i.details !== null && !Array.isArray(i.details) ? i.details : void 0;
+		(n = (r = this.options).onError) == null || n.call(r, a, o, s);
 	}
 	handleTyping(e) {
 		var n, r;
-		let i = e;
+		let i = t.fields(e);
 		if (typeof i.member_id != "string") {
 			var a, o;
 			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
@@ -875,7 +897,7 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 	}
 	handleChat(e) {
 		var n, r;
-		let i = e;
+		let i = t.fields(e);
 		if (typeof i.member_id != "string" || typeof i.message != "string") {
 			var a, o;
 			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
@@ -892,13 +914,13 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
 			return;
 		}
-		let s = e;
-		if (Array.isArray(s.queue) && s.queue.length > 2048) {
+		let s = t.fields(e).queue;
+		if (Array.isArray(s) && s.length > 2048) {
 			var c, l;
-			t.logCapFired("queue", P, s.queue.length), (c = (l = this.options).onFrameDropped) == null || c.call(l, "malformed", e);
+			t.logCapFired("queue", P, s.length), (c = (l = this.options).onFrameDropped) == null || c.call(l, "malformed", e);
 			return;
 		}
-		let d = t.normalizeQueue(s.queue);
+		let d = t.normalizeQueue(s);
 		if (d === void 0) {
 			var f, p;
 			(f = (p = this.options).onFrameDropped) == null || f.call(p, "malformed", e);
@@ -911,7 +933,7 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 			(i = (a = this.options).onFrameDropped) == null || i.call(a, "malformed", e);
 			return;
 		}
-		let o = e;
+		let o = t.fields(e);
 		if (typeof o.current_host_id != "string" || typeof o.new_host_id != "string") {
 			var s, c;
 			(s = (c = this.options).onFrameDropped) == null || s.call(c, "malformed", e);
@@ -919,56 +941,57 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 	}
 	handlePlaybackSync(e) {
 		var n, r;
+		let i = t.fields(e);
 		if (this.group === null) {
-			var i, a;
-			(i = (a = this.options).onFrameDropped) == null || i.call(a, "malformed", e);
+			var a, o;
+			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
 			return;
 		}
-		if (typeof e.member_id != "string") {
-			var o, s;
-			(o = (s = this.options).onFrameDropped) == null || o.call(s, "malformed", e);
+		if (typeof i.member_id != "string") {
+			var s, c;
+			(s = (c = this.options).onFrameDropped) == null || s.call(c, "malformed", e);
 			return;
 		}
-		let c = e.member_id, l = this.positionOrDrop(e.position, e.current_media_id);
-		if (l === null) {
-			var u, d;
-			(u = (d = this.options).onFrameDropped) == null || u.call(d, "malformed", e);
+		let l = i.member_id, u = this.positionOrDrop(i.position, i.current_media_id);
+		if (u === null) {
+			var d, f;
+			(d = (f = this.options).onFrameDropped) == null || d.call(f, "malformed", e);
 			return;
 		}
-		let f = t.flagOrReject(e.is_playing, !1);
-		if (f === void 0) {
-			var p, m;
-			(p = (m = this.options).onFrameDropped) == null || p.call(m, "malformed", e);
+		let p = t.flagOrReject(i.is_playing, !1);
+		if (p === void 0) {
+			var m, h;
+			(m = (h = this.options).onFrameDropped) == null || m.call(h, "malformed", e);
 			return;
 		}
-		let h = t.serverTimeOrNow(e.server_time, () => this.getSynchronizedTime()), g = c === this.memberId ? t.normalizeNudge(e.nudge) : void 0;
-		if ((n = (r = this.options).onPlaybackSync) == null || n.call(r, c, l, f, h, g), g !== void 0) {
-			var _, v;
-			(_ = (v = this.options).onNudge) == null || _.call(v, c, g);
+		let g = t.serverTimeOrNow(i.server_time, () => this.getSynchronizedTime()), _ = l === this.memberId ? t.normalizeNudge(i.nudge) : void 0;
+		if ((n = (r = this.options).onPlaybackSync) == null || n.call(r, l, u, p, g, _), _ !== void 0) {
+			var v, y;
+			(v = (y = this.options).onNudge) == null || v.call(y, l, _);
 		}
 	}
 	handleTimeSync(e) {
-		var t, n;
-		let r = e;
-		if (typeof r.member_id != "string" || typeof r.group_id != "string" || !(typeof r.server_time == "number" && Number.isFinite(r.server_time)) || !(typeof r.offset_ms == "number" && Number.isFinite(r.offset_ms)) || !(typeof r.latency_ms == "number" && Number.isFinite(r.latency_ms)) || !(typeof r.drift_rate == "number" && Number.isFinite(r.drift_rate)) || typeof r.is_stable != "boolean") {
-			var i, a;
-			(i = (a = this.options).onFrameDropped) == null || i.call(a, "malformed", e);
-		} else if (Math.abs(r.offset_ms) > A || r.latency_ms < 0 || r.latency_ms > 1e3 || r.drift_rate < j || r.drift_rate > M) {
-			var o, s;
-			(o = (s = this.options).onFrameDropped) == null || o.call(s, "malformed", e);
-		} else (t = (n = this.options).onTimeSync) == null || t.call(n, {
-			memberId: r.member_id,
-			groupId: r.group_id,
-			serverTimeSec: r.server_time,
-			offsetMs: r.offset_ms,
-			latencyMs: r.latency_ms,
-			driftRate: r.drift_rate,
-			isStable: r.is_stable
+		var n, r;
+		let i = t.fields(e);
+		if (typeof i.member_id != "string" || typeof i.group_id != "string" || !(typeof i.server_time == "number" && Number.isFinite(i.server_time)) || !(typeof i.offset_ms == "number" && Number.isFinite(i.offset_ms)) || !(typeof i.latency_ms == "number" && Number.isFinite(i.latency_ms)) || !(typeof i.drift_rate == "number" && Number.isFinite(i.drift_rate)) || typeof i.is_stable != "boolean") {
+			var a, o;
+			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
+		} else if (Math.abs(i.offset_ms) > A || i.latency_ms < 0 || i.latency_ms > 1e3 || i.drift_rate < j || i.drift_rate > M) {
+			var s, c;
+			(s = (c = this.options).onFrameDropped) == null || s.call(c, "malformed", e);
+		} else (n = (r = this.options).onTimeSync) == null || n.call(r, {
+			memberId: i.member_id,
+			groupId: i.group_id,
+			serverTimeSec: i.server_time,
+			offsetMs: i.offset_ms,
+			latencyMs: i.latency_ms,
+			driftRate: i.drift_rate,
+			isStable: i.is_stable
 		});
 	}
 	handleGroupList(e) {
 		var n, r;
-		let i = e.groups;
+		let i = t.fields(e).groups;
 		if (!Array.isArray(i)) {
 			var a, o;
 			(a = (o = this.options).onFrameDropped) == null || a.call(o, "malformed", e);
@@ -989,8 +1012,11 @@ var T = 250, E = 2e3, D = 2, O = 2e3, k = 4e12, A = 4e12, j = .5, M = 2, N = 256
 		}));
 		(n = (r = this.options).onGroupList) == null || n.call(r, l);
 	}
+	static fields(e) {
+		return e;
+	}
 	dispatch(e, t) {
-		this.send(d(e, t, this.now));
+		this.send(d(e, u({}, t), this.now));
 	}
 };
 export { n as ALL_MESSAGE_TYPES, i as ALL_SYNCPLAY_ERROR_CODES, v as DRIFT_CORRECTION_FACTOR, b as DRIFT_RATE_MAX, y as DRIFT_RATE_MIN, g as MAX_ACCEPTABLE_RTT, F as MAX_GROUP_LIST_ROWS, N as MAX_MEMBERS_PER_FRAME, P as MAX_QUEUE_ITEMS_PER_FRAME, h as OFFSET_SAMPLE_COUNT, S as PING_INTERVAL_MS, t as PROTOCOL_VERSION, _ as STABILITY_VARIANCE_THRESHOLD, e as SYNCPLAY_MESSAGE_TYPES, I as SyncPlayClient, x as TimeSync, f as decodeMessage, d as encodeMessage, p as isCanonicalFrame, a as isSyncPlayErrorCode, r as isValidMessageType, m as serializeMessage, w as startPinger, C as timePingAllowed };

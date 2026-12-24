@@ -879,6 +879,9 @@ export declare class SyncPlayClient {
      * intended-membership latch — a late `group_state` echo for the room just
      * left is refused whole (`SPEC §10.1`, finding phlix-syncplay-020). Only an
      * explicit `joinGroup()`/`createGroup()` re-arms.
+     *
+     * S-sp-012: the frame body is typed by {@link GroupLeavePayload} at the
+     * `dispatch` call — the outbound payload map, not a free `Record`.
      */
     leaveGroup(): boolean;
     /**
@@ -1177,6 +1180,14 @@ export declare class SyncPlayClient {
      * returns before decoding, firing no callback on any hook.
      */
     handleIncoming(raw: unknown): void;
+    /**
+     * `TIME_PONG` arm. S-sp-012 (finding syncplay-010): the {@link TimePongPayload}
+     * fields are read as `unknown` off the raw record and
+     * narrowed by their own guards below — the pre-cure `msg as
+     * Partial<TimePongPayload>` named the payload type for a frame no field
+     * gate had touched. The type-level tie to the arm is
+     * `SyncPlayInboundPayloadByType` in `messages.ts`.
+     */
     private handleTimePong;
     /**
      * S-sp-017 (finding syncplay-042): disclosure line for a cardinality
@@ -1404,6 +1415,10 @@ export declare class SyncPlayClient {
      * materialized with an `undefined` value, so the narrowed item mirrors the
      * wire's honesty — the `:8804` relay carrier that omits `added_at`/`added_by`
      * yields items on which those keys simply do not exist.
+     *
+     * S-sp-012 (finding syncplay-010): the input is `unknown`, not a cast
+     * payload — the array gate below IS the shape validation, so both callers
+     * hand over the raw wire value and this normalizer owns its own typing.
      */
     private static normalizeQueue;
     /**
@@ -1523,6 +1538,12 @@ export declare class SyncPlayClient {
      * nothing while the model claims `PlaybackState`.
      */
     private static playbackState;
+    /**
+     * `GROUP_STATE` fold. Reads the {@link GroupStatePayload} shape only AFTER
+     * the `group` object gate (S-sp-012, finding syncplay-010) — the pre-cure
+     * `msg as Partial<GroupStatePayload>` named the payload for a frame no
+     * check had accepted.
+     */
     private handleGroupState;
     private handlePlayback;
     private handleSeek;
@@ -1535,9 +1556,30 @@ export declare class SyncPlayClient {
      * ("host X now leads") act on the announced id alone. A future consistency
      * sweep must NOT silence this path; see test/reviewWave11L10.test.ts.
      */
+    /**
+     * `HOST_ELECT` arm. S-sp-012: the {@link HostElectPayload} fields are read
+     * as `unknown` off the raw record and narrowed by the guards that already
+     * owned them — no pre-validation `as Partial<...>` cast.
+     */
     private handleHostElect;
+    /**
+     * `INFO` arm. S-sp-012: every {@link InfoPayload} field is read as
+     * `unknown` off the raw record and enters the model only through its
+     * `typeof` guard — the pre-cure `as Partial<...>` cast is gone.
+     */
     private handleInfo;
+    /**
+     * `ERROR` arm. S-sp-012: each {@link ErrorPayload} candidate is an
+     * `unknown` raw read narrowed by its own guard — no cast before validation
+     * (the `details` object read below sits AFTER its object gate, so it is a
+     * post-validation boundary read, not laundering).
+     */
     private handleError;
+    /**
+     * `TYPING` arm. S-sp-012: `member_id` and `is_typing` are `unknown` raw
+     * reads gated below exactly as before — the {@link TypingPayload} tie lives
+     * in both routing maps (this client is also its outbound producer).
+     */
     private handleTyping;
     /**
      * Surface a `syncplay_chat` broadcast (M-SYNCPLAY-11; wire bytes on
@@ -1551,6 +1593,11 @@ export declare class SyncPlayClient {
      * 'Unknown' (that fallback is the SERVER's record-level law, not the
      * library's). No self-echo suppression: see the onChat docblock for the
      * fan-out law and the identity rationale.
+     */
+    /**
+     * `CHAT` broadcast arm. S-sp-012: the three {@link ChatBroadcastPayload}
+     * fields are `unknown` raw reads narrowed by the guards that already owned
+     * them — no cast before validation.
      */
     private handleChat;
     /**
@@ -1567,10 +1614,59 @@ export declare class SyncPlayClient {
      * fan-out — received while ungrouped it is refused like the command
      * family, and the fold below needs no null branch anymore.
      */
+    /**
+     * `PLAYBACK_QUEUE` broadcast arm. S-sp-012: the {@link
+     * QueueBroadcastPayload} queue arrives as `unknown` and the array gate IS
+     * its validation — the pre-cure `as Partial<...>` cast named the payload
+     * before either check ran.
+     */
     private handlePlaybackQueueBroadcast;
+    /**
+     * `HOST_TRANSFER` arm. S-sp-012: both {@link HostTransferPayload} ids are
+     * `unknown` raw reads the guard below narrows to strings — no
+     * pre-validation cast.
+     */
     private handleHostTransfer;
+    /**
+     * `PLAYBACK_SYNC` arm. S-sp-012: the {@link PlaybackSyncPayload} fields are
+     * read as `unknown` off the raw record through their own guards (this arm
+     * never carried a payload cast — it is named here so the interface is tied
+     * to the reader that consumes it, not only to the sender that stamps it).
+     */
     private handlePlaybackSync;
+    /**
+     * `TIME_SYNC` advisory arm. S-sp-012: the seven {@link TimeSyncPayload}
+     * fields are `unknown` raw reads the shape gate narrows in place — the
+     * pre-cure `as Partial<...>` cast named the payload before any check ran.
+     */
     private handleTimeSync;
+    /**
+     * `GROUP_LIST` reply arm. S-sp-012: `groups` is an `unknown` raw read and
+     * the `Array.isArray` gate below IS its validation — the pre-cure `as
+     * Partial<{@link GroupListResponsePayload}>` cast named the payload before
+     * the gate ran.
+     */
     private handleGroupList;
+    /**
+     * S-sp-012 (finding syncplay-010): the inbound field view for ONE arm.
+     * `P` is that arm's exported payload interface, so the view exposes exactly
+     * the fields the wire type declares and NOTHING ELSE — reaching for a field
+     * the interface does not name is a compile error. Every value it hands back
+     * is still `unknown`: the arm's own guard owns the narrowing
+     * (parse-don't-validate, SPEC §2). That is the opposite of the pre-cure
+     * `msg as Partial<X>`, which asserted the whole frame's VALUES were already
+     * typed before any check had run. Runtime-identity (the raw record is
+     * returned untouched), so the wire and the event stream are unchanged.
+     */
+    private static fields;
+    /**
+     * S-sp-012 (finding syncplay-010): the payload parameter is tied to the
+     * exported interface for `type` at compile time via
+     * {@link SyncPlayOutboundPayloadByType} — a sender that ships a field its
+     * payload type does not carry, or omits a required one, is a typecheck
+     * error, not a runtime surprise. The runtime payload stays the flat
+     * `Record<string, unknown>` `encodeMessage` spreads into the envelope: the
+     * map is a compile-time tie only, and the wire bytes are unchanged.
+     */
     private dispatch;
 }

@@ -36,22 +36,33 @@ import {
   PROTOCOL_VERSION,
   SYNCPLAY_MESSAGE_TYPES,
   type ChatBroadcastPayload,
+  type ChatPayload,
   type ErrorPayload,
+  type GroupCreatePayload,
+  type GroupJoinPayload,
+  type GroupLeavePayload,
+  type GroupListPayload,
   type GroupListResponsePayload,
   type GroupListSummaryRow,
   type GroupStatePayload,
   type HostElectPayload,
   type HostTransferPayload,
   type InfoPayload,
+  type PlaybackPausePayload,
+  type PlaybackPlayPayload,
   type PlaybackQueueItem,
+  type PlaybackQueuePayload,
+  type PlaybackSeekPayload,
   type PlaybackState,
   type PlaybackSyncNudge,
+  type PlaybackSyncPayload,
   type QueueBroadcastPayload,
   type RawMessage,
   type SyncPlayGroup,
   type SyncPlayMember,
   type SyncPlayMembersWire,
-  type SyncPlayMessageType,
+  type SyncPlayOutboundPayloadByType,
+  type TimePingPayload,
   type TimePongPayload,
   type TimeSyncPayload,
   type TimeSyncState,
@@ -1151,7 +1162,7 @@ export class SyncPlayClient {
     if (this.destroyed) {
       return;
     }
-    const payload: Record<string, unknown> = {
+    const payload: GroupCreatePayload = {
       group_name: groupName,
       member_id: this.memberId,
       member_name: this.memberName,
@@ -1186,7 +1197,7 @@ export class SyncPlayClient {
     if (this.destroyed) {
       return;
     }
-    const payload: Record<string, unknown> = {
+    const payload: GroupJoinPayload = {
       group_id: groupId,
       member_id: this.memberId,
       member_name: this.memberName,
@@ -1208,6 +1219,9 @@ export class SyncPlayClient {
    * intended-membership latch — a late `group_state` echo for the room just
    * left is refused whole (`SPEC §10.1`, finding phlix-syncplay-020). Only an
    * explicit `joinGroup()`/`createGroup()` re-arms.
+   *
+   * S-sp-012: the frame body is typed by {@link GroupLeavePayload} at the
+   * `dispatch` call — the outbound payload map, not a free `Record`.
    */
   leaveGroup(): boolean {
     if (this.group === null) {
@@ -1225,10 +1239,11 @@ export class SyncPlayClient {
     // by a duration cached for the room just left.
     this.clampDuration = null;
     this.intendsMembership = false;
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.GROUP_LEAVE, {
+    const payload: GroupLeavePayload = {
       group_id: groupId,
       member_id: this.memberId,
-    });
+    };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.GROUP_LEAVE, payload);
     return true;
   }
 
@@ -1270,12 +1285,13 @@ export class SyncPlayClient {
     if (this.group === null) {
       return false;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PLAY, {
+    const payload: PlaybackPlayPayload = {
       group_id: this.group.group_id,
       member_id: this.memberId,
       position,
       ...(this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {}),
-    });
+    };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PLAY, payload);
     return true;
   }
 
@@ -1289,12 +1305,13 @@ export class SyncPlayClient {
     if (this.group === null) {
       return false;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PAUSE, {
+    const payload: PlaybackPausePayload = {
       group_id: this.group.group_id,
       member_id: this.memberId,
       position,
       ...(this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {}),
-    });
+    };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PAUSE, payload);
     return true;
   }
 
@@ -1399,13 +1416,14 @@ export class SyncPlayClient {
     if (this.group === null) {
       return;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SEEK, {
+    const payload: PlaybackSeekPayload = {
       group_id: this.group.group_id,
       member_id: this.memberId,
       from_position: fromPosition,
       to_position: toPosition,
       ...(this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {}),
-    });
+    };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SEEK, payload);
   }
 
   /** Arm the window's trailing flush. This is the library's ONLY owned timer. */
@@ -1518,13 +1536,14 @@ export class SyncPlayClient {
     if (this.group === null) {
       return false;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC, {
+    const payload: PlaybackSyncPayload = {
       group_id: this.group.group_id,
       member_id: this.memberId,
       position,
       is_playing: isPlaying,
       ...(this.isSyncReady() ? { server_time: this.getSynchronizedTime() } : {}),
-    });
+    };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC, payload);
     return true;
   }
 
@@ -1543,7 +1562,10 @@ export class SyncPlayClient {
     if (this.destroyed) {
       return false;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.GROUP_LIST, {});
+    // S-sp-012: the bare request is typed by {@link GroupListPayload} — the
+    // `Record<string, never>` spelling of "envelope only, no payload fields".
+    const payload: GroupListPayload = {};
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.GROUP_LIST, payload);
     return true;
   }
 
@@ -1575,10 +1597,11 @@ export class SyncPlayClient {
     if (this.group === null) {
       return false;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_QUEUE, {
+    const payload: PlaybackQueuePayload = {
       group_id: this.group.group_id,
       queue: items,
-    });
+    };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.PLAYBACK_QUEUE, payload);
     return true;
   }
 
@@ -1608,11 +1631,12 @@ export class SyncPlayClient {
     if (this.group === null) {
       return false;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.HOST_TRANSFER, {
+    const payload: HostTransferPayload = {
       group_id: this.group.group_id,
       current_host_id: this.memberId,
       new_host_id: newHostId,
-    });
+    };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.HOST_TRANSFER, payload);
     return true;
   }
 
@@ -1642,11 +1666,12 @@ export class SyncPlayClient {
     if (this.group === null) {
       return false;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.CHAT, {
+    const payload: ChatPayload = {
       group_id: this.group.group_id,
       member_id: this.memberId,
       message,
-    });
+    };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.CHAT, payload);
     return true;
   }
 
@@ -1667,11 +1692,12 @@ export class SyncPlayClient {
     if (this.group === null) {
       return false;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.TYPING, {
+    const payload: TypingPayload = {
       group_id: this.group.group_id,
       member_id: this.memberId,
       is_typing: isTyping,
-    });
+    };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.TYPING, payload);
     return true;
   }
 
@@ -1739,7 +1765,8 @@ export class SyncPlayClient {
     }
     this.lastPingSendTime = t1;
     this.pingEpoch = this.connectionEpoch;
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.TIME_PING, { client_time: t1 });
+    const payload: TimePingPayload = { client_time: t1 };
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.TIME_PING, payload);
   }
 
   /**
@@ -1786,7 +1813,12 @@ export class SyncPlayClient {
     if (this.destroyed) {
       return false;
     }
-    this.dispatch(SYNCPLAY_MESSAGE_TYPES.TIME_SYNC, {});
+    // S-sp-012: the request half of the `time_sync` pair has NO payload
+    // interface because it carries no payload — `Record<string, never>` is the
+    // honest shape the dispatch map declares for this type (S289: the server
+    // derives the requester from the authenticated connection).
+    const payload: Record<string, never> = {};
+    this.dispatch(SYNCPLAY_MESSAGE_TYPES.TIME_SYNC, payload);
     return true;
   }
 
@@ -2014,6 +2046,14 @@ export class SyncPlayClient {
 
   // --- Inbound handlers ----------------------------------------------------
 
+  /**
+   * `TIME_PONG` arm. S-sp-012 (finding syncplay-010): the {@link TimePongPayload}
+   * fields are read as `unknown` off the raw record and
+   * narrowed by their own guards below — the pre-cure `msg as
+   * Partial<TimePongPayload>` named the payload type for a frame no field
+   * gate had touched. The type-level tie to the arm is
+   * `SyncPlayInboundPayloadByType` in `messages.ts`.
+   */
   private handleTimePong(msg: RawMessage): void {
     // SPEC §10.1.3 (verbatim): "The outstanding ping — a late `time_pong` from
     // the dead connection must not seed a sample, so the recorded send time
@@ -2036,14 +2076,17 @@ export class SyncPlayClient {
       return;
     }
 
-    const pong = msg as Partial<TimePongPayload>;
+    // S-sp-012: the arm's field view is keyed by TimePongPayload — a field the
+    // interface does not declare cannot be read here at all, and every value
+    // still arrives `unknown` for the guards below to narrow.
+    const pong = SyncPlayClient.fields<TimePongPayload>(msg);
     // M-SYNCPLAY-19: a JSON `1e999` echo decodes to Infinity and passes a bare
     // `typeof === 'number'` check. A corrupt echo is treated as an ABSENT one
     // (fall back to the recorded send time) — same honest path as the
     // pre-echo frame shape this library's own callers emit.
     const echoed =
-      typeof pong.client_time === 'number' && Number.isFinite(pong.client_time)
-        ? pong.client_time
+      typeof msg.client_time === 'number' && Number.isFinite(msg.client_time)
+        ? msg.client_time
         : null;
 
     // Fast-reconnect regime: a fresh ping may already be outstanding on the NEW
@@ -2501,10 +2544,12 @@ export class SyncPlayClient {
    * materialized with an `undefined` value, so the narrowed item mirrors the
    * wire's honesty — the `:8804` relay carrier that omits `added_at`/`added_by`
    * yields items on which those keys simply do not exist.
+   *
+   * S-sp-012 (finding syncplay-010): the input is `unknown`, not a cast
+   * payload — the array gate below IS the shape validation, so both callers
+   * hand over the raw wire value and this normalizer owns its own typing.
    */
-  private static normalizeQueue(
-    queue: Array<Partial<PlaybackQueueItem>> | undefined,
-  ): PlaybackQueueItem[] | undefined {
+  private static normalizeQueue(queue: unknown): PlaybackQueueItem[] | undefined {
     if (!Array.isArray(queue)) {
       return undefined;
     }
@@ -2751,6 +2796,12 @@ export class SyncPlayClient {
       : 'stopped';
   }
 
+  /**
+   * `GROUP_STATE` fold. Reads the {@link GroupStatePayload} shape only AFTER
+   * the `group` object gate (S-sp-012, finding syncplay-010) — the pre-cure
+   * `msg as Partial<GroupStatePayload>` named the payload for a frame no
+   * check had accepted.
+   */
   private handleGroupState(msg: RawMessage): void {
     // S-syncplay-17 (finding phlix-syncplay-020, SPEC §10.1): the intended-
     // membership gate runs BEFORE any shape work or side effect. After a
@@ -2763,12 +2814,23 @@ export class SyncPlayClient {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    const payload = msg as Partial<GroupStatePayload>;
-    const group = payload.group;
-    if (typeof group !== 'object' || group === null) {
+    // S-sp-012: the shape gate runs FIRST, and the payload is assembled from
+    // the validated value — never asserted onto the frame. Every field below
+    // still rides its own parse-at-the-boundary guard; the typed local is the
+    // compile-time tie, not a validation shortcut.
+    const rawGroup = msg.group;
+    if (typeof rawGroup !== 'object' || rawGroup === null) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
+    const payload: GroupStatePayload = { group: rawGroup };
+    // `your_id` is write-when-present (the S-sp-025 idiom): only a validated
+    // string enters the payload; anything else stays absent, exactly as the
+    // two readers below already arm for it.
+    if (typeof msg.your_id === 'string') {
+      payload.your_id = msg.your_id;
+    }
+    const group = payload.group;
 
     // LW-041a (review syncplay__asphp #2): `group_id` IS the room's identity.
     // Folding a non-string one to '' minted a nameless room in the model that
@@ -3133,15 +3195,21 @@ export class SyncPlayClient {
    * ("host X now leads") act on the announced id alone. A future consistency
    * sweep must NOT silence this path; see test/reviewWave11L10.test.ts.
    */
+  /**
+   * `HOST_ELECT` arm. S-sp-012: the {@link HostElectPayload} fields are read
+   * as `unknown` off the raw record and narrowed by the guards that already
+   * owned them — no pre-validation `as Partial<...>` cast.
+   */
   private handleHostElect(msg: RawMessage): void {
-    const payload = msg as Partial<HostElectPayload>;
     // CONSOLIDATED m1 (review asphp MINOR-1, secnet m1): `?? null` admitted
     // ANY JSON value into `host_id: string | null` — a number or object then
     // silently killed every `=== hostId` derivation and `isHost()` forever.
     // The M-SYNCPLAY-19 string law now covers this site like the rest of the
     // boundary (and a genuinely absent/null elected_id still means "no
     // host", unchanged).
-    const newHostId = SyncPlayClient.strOrNull(payload.elected_id);
+    // S-sp-012: field view keyed by HostElectPayload (see `fields`).
+    const elect = SyncPlayClient.fields<HostElectPayload>(msg);
+    const newHostId = SyncPlayClient.strOrNull(elect.elected_id);
     if (this.group !== null) {
       // M-SYNCPLAY-03 (review `syncplay__crossfe` m3, ghost half): BOTH live
       // producers emit `host_elect` only on the host-LEAVE path, and on that
@@ -3156,8 +3224,8 @@ export class SyncPlayClient {
       // disconnected, not electing), so the cached roster keeps us no matter
       // what garbage `elected_by` carries.
       const departed =
-        typeof payload.elected_by === 'string' && payload.elected_by !== ''
-          ? payload.elected_by
+        typeof elect.elected_by === 'string' && elect.elected_by !== ''
+          ? elect.elected_by
           : null;
       let group = this.group;
       const remaining =
@@ -3204,8 +3272,14 @@ export class SyncPlayClient {
     this.options.onHostChanged?.(newHostId);
   }
 
+  /**
+   * `INFO` arm. S-sp-012: every {@link InfoPayload} field is read as
+   * `unknown` off the raw record and enters the model only through its
+   * `typeof` guard — the pre-cure `as Partial<...>` cast is gone.
+   */
   private handleInfo(msg: RawMessage): void {
-    const payload = msg as Partial<InfoPayload>;
+    // S-sp-012: field view keyed by InfoPayload (see `fields`).
+    const info = SyncPlayClient.fields<InfoPayload>(msg);
     // A member JOIN arrives as INFO carrying member_id + member_name — the
     // server does NOT emit a dedicated member_joined type.
     // LW-044 (named exception pair, SPEC §4): a join announcement is
@@ -3217,46 +3291,60 @@ export class SyncPlayClient {
     // live.
     if (
       this.group !== null &&
-      typeof payload.member_id === 'string' &&
-      typeof payload.member_name === 'string'
+      typeof info.member_id === 'string' &&
+      typeof info.member_name === 'string'
     ) {
-      this.options.onMemberJoined?.({ id: payload.member_id, name: payload.member_name });
+      this.options.onMemberJoined?.({ id: info.member_id, name: info.member_name });
     }
-    if (typeof payload.message === 'string') {
-      this.options.onInfo?.(payload.message);
+    if (typeof info.message === 'string') {
+      this.options.onInfo?.(info.message);
     }
   }
 
+  /**
+   * `ERROR` arm. S-sp-012: each {@link ErrorPayload} candidate is an
+   * `unknown` raw read narrowed by its own guard — no cast before validation
+   * (the `details` object read below sits AFTER its object gate, so it is a
+   * post-validation boundary read, not laundering).
+   */
   private handleError(msg: RawMessage): void {
-    const payload = msg as Partial<ErrorPayload>;
+    // S-sp-012: field view keyed by ErrorPayload (see `fields`).
+    const err = SyncPlayClient.fields<ErrorPayload>(msg);
     // M-SYNCPLAY-19: `??` let a non-string `error_code` (a number, an object)
     // through `onError(_code: string, …)` — consumers string-interpolating the
     // code rendered `[object Object]`. Each candidate must BE a string or it
     // falls through, exactly as an absent one did.
     const code =
-      typeof payload.error_code === 'string'
-        ? payload.error_code
-        : typeof payload.code === 'string'
-          ? payload.code
+      typeof err.error_code === 'string'
+        ? err.error_code
+        : typeof err.code === 'string'
+          ? err.code
           : 'UNKNOWN';
-    const message = typeof payload.message === 'string' ? payload.message : 'Unknown error';
+    const message = typeof err.message === 'string' ? err.message : 'Unknown error';
     // CONSOLIDATED m9 (review casualgamer Minor 7): SPEC §4's error frame may
     // carry a structured `details` object ("by how much / what limit"). It
     // used to die at this boundary. Object-guarded VERBATIM pass-through —
     // arrays and other JSON garbage read as absent, exactly like the rest of
     // the boundary's drop-the-garbage law.
     const details =
-      typeof payload.details === 'object' &&
-      payload.details !== null &&
-      !Array.isArray(payload.details)
-        ? (payload.details as Record<string, unknown>)
+      typeof err.details === 'object' &&
+      err.details !== null &&
+      !Array.isArray(err.details)
+        ? (err.details as Record<string, unknown>)
         : undefined;
     this.options.onError?.(code, message, details);
   }
 
+  /**
+   * `TYPING` arm. S-sp-012: `member_id` and `is_typing` are `unknown` raw
+   * reads gated below exactly as before — the {@link TypingPayload} tie lives
+   * in both routing maps (this client is also its outbound producer).
+   */
   private handleTyping(msg: RawMessage): void {
-    const payload = msg as Partial<TypingPayload>;
-    if (typeof payload.member_id !== 'string') {
+    // S-sp-012: field view keyed by TypingPayload (see `fields`) — the same
+    // interface the outbound `sendTyping` stamps, read from the other side.
+    const typing = SyncPlayClient.fields<TypingPayload>(msg);
+    if (typeof typing.member_id !== 'string') {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
@@ -3271,12 +3359,12 @@ export class SyncPlayClient {
     // {@link flagOrReject}: an absent `is_typing` keeps the `false` default
     // (a frame that never claimed typing), a present non-boolean is malformed
     // and is refused whole, never delivered as a fabricated typing-off.
-    const isTyping = SyncPlayClient.flagOrReject(payload.is_typing, false);
+    const isTyping = SyncPlayClient.flagOrReject(typing.is_typing, false);
     if (isTyping === undefined) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    this.options.onMemberTyping?.(payload.member_id, isTyping);
+    this.options.onMemberTyping?.(typing.member_id, isTyping);
   }
 
   /**
@@ -3292,21 +3380,29 @@ export class SyncPlayClient {
    * library's). No self-echo suppression: see the onChat docblock for the
    * fan-out law and the identity rationale.
    */
+  /**
+   * `CHAT` broadcast arm. S-sp-012: the three {@link ChatBroadcastPayload}
+   * fields are `unknown` raw reads narrowed by the guards that already owned
+   * them — no cast before validation.
+   */
   private handleChat(msg: RawMessage): void {
-    const payload = msg as Partial<ChatBroadcastPayload>;
-    if (typeof payload.member_id !== 'string' || typeof payload.message !== 'string') {
+    // S-sp-012: field view keyed by ChatBroadcastPayload (see `fields`) — the
+    // INBOUND spelling; the envelope `timestamp` below is read off `msg`
+    // because it belongs to the envelope, not to this payload.
+    const chat = SyncPlayClient.fields<ChatBroadcastPayload>(msg);
+    if (typeof chat.member_id !== 'string' || typeof chat.message !== 'string') {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    const memberName = typeof payload.member_name === 'string' ? payload.member_name : '';
-    // Envelope field — read off msg (BaseMessage.timestamp), not the payload
-    // cast. phlix-syncplay-049: routes through the SAME sane-stamp decision
+    const memberName = typeof chat.member_name === 'string' ? chat.member_name : '';
+    // Envelope field — read off msg (BaseMessage.timestamp), not the payload.
+    // phlix-syncplay-049: routes through the SAME sane-stamp decision
     // the time arms use (finite AND ≥1000 AND LW-050 window, unit-normalized)
     // — an untrustworthy stamp delivers `undefined`, the honest shape an
     // absent one already had (M-SYNCPLAY-19; the library never fabricates a
     // send time and never renders epoch-zero/uptime garbage as a timestamp).
     const timestampMs = SyncPlayClient.saneServerStamp(msg.timestamp);
-    this.options.onChat?.(payload.member_id, memberName, payload.message, timestampMs);
+    this.options.onChat?.(chat.member_id, memberName, chat.message, timestampMs);
   }
 
   /**
@@ -3323,22 +3419,31 @@ export class SyncPlayClient {
    * fan-out — received while ungrouped it is refused like the command
    * family, and the fold below needs no null branch anymore.
    */
+  /**
+   * `PLAYBACK_QUEUE` broadcast arm. S-sp-012: the {@link
+   * QueueBroadcastPayload} queue arrives as `unknown` and the array gate IS
+   * its validation — the pre-cure `as Partial<...>` cast named the payload
+   * before either check ran.
+   */
   private handlePlaybackQueueBroadcast(msg: RawMessage): void {
     const group = this.group;
     if (group === null) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    const payload = msg as Partial<QueueBroadcastPayload>;
+    // S-sp-012: the raw value stands in for the payload — normalizeQueue
+    // answers `undefined` for anything that is not an array (the ratified
+    // drop arm).
+    const rawQueue = SyncPlayClient.fields<QueueBroadcastPayload>(msg).queue;
     // S-sp-017 (finding syncplay-042): the broadcast maps every row through
     // normalizeQueue exactly like the group_state queue arm, so it rides the
     // same named ceiling — refuse whole, disclose, never trim silently.
-    if (Array.isArray(payload.queue) && payload.queue.length > MAX_QUEUE_ITEMS_PER_FRAME) {
-      SyncPlayClient.logCapFired('queue', MAX_QUEUE_ITEMS_PER_FRAME, payload.queue.length);
+    if (Array.isArray(rawQueue) && rawQueue.length > MAX_QUEUE_ITEMS_PER_FRAME) {
+      SyncPlayClient.logCapFired('queue', MAX_QUEUE_ITEMS_PER_FRAME, rawQueue.length);
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    const queue = SyncPlayClient.normalizeQueue(payload.queue);
+    const queue = SyncPlayClient.normalizeQueue(rawQueue);
     if (queue === undefined) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
@@ -3350,6 +3455,11 @@ export class SyncPlayClient {
     this.options.onQueueChanged?.(queue);
   }
 
+  /**
+   * `HOST_TRANSFER` arm. S-sp-012: both {@link HostTransferPayload} ids are
+   * `unknown` raw reads the guard below narrows to strings — no
+   * pre-validation cast.
+   */
   private handleHostTransfer(msg: RawMessage): void {
     // LW-044 (SPEC §4 Grouped-delivery law, unified posture — finding
     // phlix-syncplay-043): a transfer names two members of the room the
@@ -3364,16 +3474,27 @@ export class SyncPlayClient {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    const payload = msg as Partial<HostTransferPayload>;
-    if (typeof payload.current_host_id !== 'string' || typeof payload.new_host_id !== 'string') {
+    // S-sp-012: field view keyed by HostTransferPayload (see `fields`).
+    const transfer = SyncPlayClient.fields<HostTransferPayload>(msg);
+    if (typeof transfer.current_host_id !== 'string' || typeof transfer.new_host_id !== 'string') {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    this.group = SyncPlayClient.foldHostId(this.group, payload.new_host_id);
-    this.options.onHostTransfer?.(payload.current_host_id, payload.new_host_id);
+    this.group = SyncPlayClient.foldHostId(this.group, transfer.new_host_id);
+    this.options.onHostTransfer?.(transfer.current_host_id, transfer.new_host_id);
   }
 
+  /**
+   * `PLAYBACK_SYNC` arm. S-sp-012: the {@link PlaybackSyncPayload} fields are
+   * read as `unknown` off the raw record through their own guards (this arm
+   * never carried a payload cast — it is named here so the interface is tied
+   * to the reader that consumes it, not only to the sender that stamps it).
+   */
   private handlePlaybackSync(msg: RawMessage): void {
+    // S-sp-012: field view keyed by PlaybackSyncPayload (see `fields`) — the
+    // same interface `reportPosition` stamps, read from the other side of the
+    // wire. The envelope `timestamp` is not part of it and stays on `msg`.
+    const sync = SyncPlayClient.fields<PlaybackSyncPayload>(msg);
     // LW-044: grouped-delivery law — see handlePlayback for the rationale.
     if (this.group === null) {
       this.options.onFrameDropped?.('malformed', msg);
@@ -3384,11 +3505,11 @@ export class SyncPlayClient {
     // this id, and '' matches no honest producer (both servers stamp the
     // authenticated sender). Refuse the frame, same law as handleChat /
     // handleTyping face the identical non-string member_id.
-    if (typeof msg.member_id !== 'string') {
+    if (typeof sync.member_id !== 'string') {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
-    const senderId = msg.member_id;
+    const senderId = sync.member_id;
     // Frame-type decision (S294): playback_sync is a server-echoed STATE
     // REPORT, not a command. The server broadcasts it to EVERY group member —
     // stamped with the HOST id (SyncPlayManager::handlePlaybackSync excludes
@@ -3404,7 +3525,7 @@ export class SyncPlayClient {
     // server_time fallbacks below stay (an ABSENT claim is not a malformed
     // one — a present-but-non-boolean `is_playing` is gated on its own line
     // below, since its default carries meaning).
-    const position = this.positionOrDrop(msg.position, msg.current_media_id);
+    const position = this.positionOrDrop(sync.position, sync.current_media_id);
     if (position === null) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
@@ -3423,7 +3544,7 @@ export class SyncPlayClient {
     // CONTRACT (seat NOTE): malformed-flag frames are refused instead of
     // default-pausing. Both live servers emit strict booleans on the verified
     // paths, so healthy consumers are unaffected — patch/minor bump + re-pin.
-    const isPlaying = SyncPlayClient.flagOrReject(msg.is_playing, false);
+    const isPlaying = SyncPlayClient.flagOrReject(sync.is_playing, false);
     if (isPlaying === undefined) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
@@ -3432,7 +3553,7 @@ export class SyncPlayClient {
     // UNIX seconds, the hub echo in ms — consumers get ms either way.
     // M-SYNCPLAY-19: non-finite stamps take the same honest fallback.
     const serverTime = SyncPlayClient.serverTimeOrNow(
-      msg.server_time,
+      sync.server_time,
       () => this.getSynchronizedTime(),
     );
     // S446 soft-correction carry (M-SYNCPLAY-08): the `:8097` server unicasts
@@ -3462,7 +3583,7 @@ export class SyncPlayClient {
     // the CURRENT id, so a SPEC §9.2 `adoptServerIdentity` follows it like
     // every other identity decision here (isHost, the echo suppressions).
     const nudge =
-      senderId === this.memberId ? SyncPlayClient.normalizeNudge(msg.nudge) : undefined;
+      senderId === this.memberId ? SyncPlayClient.normalizeNudge(sync.nudge) : undefined;
     this.options.onPlaybackSync?.(senderId, position, isPlaying, serverTime, nudge);
     // phlix-syncplay-017: the dedicated un-missable policy hook. Fires ONLY
     // when the frame carried a nudge (narrowed to an object); echo/hub
@@ -3474,24 +3595,30 @@ export class SyncPlayClient {
     }
   }
 
+  /**
+   * `TIME_SYNC` advisory arm. S-sp-012: the seven {@link TimeSyncPayload}
+   * fields are `unknown` raw reads the shape gate narrows in place — the
+   * pre-cure `as Partial<...>` cast named the payload before any check ran.
+   */
   private handleTimeSync(msg: RawMessage): void {
+    // S-sp-012: field view keyed by TimeSyncPayload (see `fields`).
+    const advisory = SyncPlayClient.fields<TimeSyncPayload>(msg);
     // Server wire truth: SyncPlayManager.php:1650-1658 @bc3b9b33 — seven fields, mixed
     // units, NO `client_time`. Parse-at-the-boundary: an advisory snapshot is
     // only meaningful whole, so a frame failing the real shape is DROPPED
     // (handleGroupList precedent). The pre-fix code read the fabricated
     // `client_time` off the frame and defaulted it to 0, handing consumers a
     // timestamp that never existed on any socket.
-    const payload = msg as Partial<TimeSyncPayload>;
     // M-SYNCPLAY-19: the four numeric fields must be FINITE numbers — a
     // `1e999` stamp would otherwise reach consumers typed as real ms.
     if (
-      typeof payload.member_id !== 'string' ||
-      typeof payload.group_id !== 'string' ||
-      !(typeof payload.server_time === 'number' && Number.isFinite(payload.server_time)) ||
-      !(typeof payload.offset_ms === 'number' && Number.isFinite(payload.offset_ms)) ||
-      !(typeof payload.latency_ms === 'number' && Number.isFinite(payload.latency_ms)) ||
-      !(typeof payload.drift_rate === 'number' && Number.isFinite(payload.drift_rate)) ||
-      typeof payload.is_stable !== 'boolean'
+      typeof advisory.member_id !== 'string' ||
+      typeof advisory.group_id !== 'string' ||
+      !(typeof advisory.server_time === 'number' && Number.isFinite(advisory.server_time)) ||
+      !(typeof advisory.offset_ms === 'number' && Number.isFinite(advisory.offset_ms)) ||
+      !(typeof advisory.latency_ms === 'number' && Number.isFinite(advisory.latency_ms)) ||
+      !(typeof advisory.drift_rate === 'number' && Number.isFinite(advisory.drift_rate)) ||
+      typeof advisory.is_stable !== 'boolean'
     ) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
@@ -3514,32 +3641,40 @@ export class SyncPlayClient {
     // `'malformed'` drop arm rather than forwarding a partial row the
     // `TimeSyncState` model types as real ms.
     if (
-      Math.abs(payload.offset_ms) > TIME_SYNC_OFFSET_CEILING_MS ||
-      payload.latency_ms < 0 ||
-      payload.latency_ms > MAX_ACCEPTABLE_RTT ||
-      payload.drift_rate < ADVISORY_DRIFT_RATE_MIN ||
-      payload.drift_rate > ADVISORY_DRIFT_RATE_MAX
+      Math.abs(advisory.offset_ms) > TIME_SYNC_OFFSET_CEILING_MS ||
+      advisory.latency_ms < 0 ||
+      advisory.latency_ms > MAX_ACCEPTABLE_RTT ||
+      advisory.drift_rate < ADVISORY_DRIFT_RATE_MIN ||
+      advisory.drift_rate > ADVISORY_DRIFT_RATE_MAX
     ) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
     }
     this.options.onTimeSync?.({
-      memberId: payload.member_id,
-      groupId: payload.group_id,
-      serverTimeSec: payload.server_time,
-      offsetMs: payload.offset_ms,
-      latencyMs: payload.latency_ms,
-      driftRate: payload.drift_rate,
-      isStable: payload.is_stable,
+      memberId: advisory.member_id,
+      groupId: advisory.group_id,
+      serverTimeSec: advisory.server_time,
+      offsetMs: advisory.offset_ms,
+      latencyMs: advisory.latency_ms,
+      driftRate: advisory.drift_rate,
+      isStable: advisory.is_stable,
     });
   }
 
+  /**
+   * `GROUP_LIST` reply arm. S-sp-012: `groups` is an `unknown` raw read and
+   * the `Array.isArray` gate below IS its validation — the pre-cure `as
+   * Partial<{@link GroupListResponsePayload}>` cast named the payload before
+   * the gate ran.
+   */
   private handleGroupList(msg: RawMessage): void {
-    const payload = msg as Partial<GroupListResponsePayload>;
     // The reply envelope is `{groups, count}` on BOTH carriers; only `groups`
     // is surfaced to consumers (`count === groups.length` there, so it is
     // derivable — see SPEC §4 group_list reply block).
-    const groups = payload.groups;
+    // S-sp-012: field view keyed by GroupListResponsePayload (see `fields`);
+    // the Array.isArray gate below is its validation.
+    const reply = SyncPlayClient.fields<GroupListResponsePayload>(msg);
+    const groups = reply.groups;
     if (!Array.isArray(groups)) {
       this.options.onFrameDropped?.('malformed', msg);
       return;
@@ -3590,7 +3725,41 @@ export class SyncPlayClient {
 
   // --- Internals -----------------------------------------------------------
 
-  private dispatch(type: SyncPlayMessageType, payload: Record<string, unknown>): void {
-    this.send(encodeMessage(type, payload, this.now));
+  /**
+   * S-sp-012 (finding syncplay-010): the inbound field view for ONE arm.
+   * `P` is that arm's exported payload interface, so the view exposes exactly
+   * the fields the wire type declares and NOTHING ELSE — reaching for a field
+   * the interface does not name is a compile error. Every value it hands back
+   * is still `unknown`: the arm's own guard owns the narrowing
+   * (parse-don't-validate, SPEC §2). That is the opposite of the pre-cure
+   * `msg as Partial<X>`, which asserted the whole frame's VALUES were already
+   * typed before any check had run. Runtime-identity (the raw record is
+   * returned untouched), so the wire and the event stream are unchanged.
+   */
+  private static fields<P extends object>(msg: RawMessage): { readonly [K in keyof P]: unknown } {
+    // The cast here is provably type-preserving: the target's every value type
+    // is `unknown`, which is exactly what the raw record already holds, and the
+    // SAME object is returned. What the mapped type changes is the KEY SET —
+    // the arm may name only fields its payload interface declares, and a field
+    // the interface does not carry is a compile error. That is the opposite of
+    // the pre-cure `msg as Partial<X>`, which asserted the VALUES were already
+    // typed before any guard had run.
+    return msg as { readonly [K in keyof P]: unknown };
+  }
+
+  /**
+   * S-sp-012 (finding syncplay-010): the payload parameter is tied to the
+   * exported interface for `type` at compile time via
+   * {@link SyncPlayOutboundPayloadByType} — a sender that ships a field its
+   * payload type does not carry, or omits a required one, is a typecheck
+   * error, not a runtime surprise. The runtime payload stays the flat
+   * `Record<string, unknown>` `encodeMessage` spreads into the envelope: the
+   * map is a compile-time tie only, and the wire bytes are unchanged.
+   */
+  private dispatch<T extends keyof SyncPlayOutboundPayloadByType>(
+    type: T,
+    payload: SyncPlayOutboundPayloadByType[T],
+  ): void {
+    this.send(encodeMessage(type, { ...payload }, this.now));
   }
 }

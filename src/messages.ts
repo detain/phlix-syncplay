@@ -782,6 +782,67 @@ export interface InfoPayload {
   data?: Record<string, unknown>;
 }
 
+// ---------------------------------------------------------------------------
+// Compile-time dispatch tie (S-sp-012, finding syncplay-010)
+// ---------------------------------------------------------------------------
+
+/**
+ * The payload interface {@link SyncPlayClient.dispatch} accepts for each
+ * message type this client ENCODES. Before this map the dispatch parameter
+ * was a plain `Record<string, unknown>` and the payload interfaces above were
+ * documentation, not contract: nothing stopped a sender from shipping a field
+ * its type does not carry, or omitting one it requires. `dispatch` is now
+ * generic over this map, so every sender call site is checked against its
+ * type's payload at compile time — and a type with no honest OUTBOUND
+ * producer (the server→client frames) is not dispatchable at all.
+ *
+ * `TIME_SYNC` rides the bare-request spelling `Record<string, never>`: the
+ * request seam (S-sp-010) ships `{}` and `handleTimeSync` derives the
+ * requester from the authenticated connection (S289), so there is no request
+ * payload interface to name — the empty record IS the honest shape, the same
+ * one {@link GroupListPayload} spells for `GROUP_LIST`.
+ */
+export type SyncPlayOutboundPayloadByType = {
+  [SYNCPLAY_MESSAGE_TYPES.GROUP_CREATE]: GroupCreatePayload;
+  [SYNCPLAY_MESSAGE_TYPES.GROUP_JOIN]: GroupJoinPayload;
+  [SYNCPLAY_MESSAGE_TYPES.GROUP_LEAVE]: GroupLeavePayload;
+  [SYNCPLAY_MESSAGE_TYPES.GROUP_LIST]: GroupListPayload;
+  [SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PLAY]: PlaybackPlayPayload;
+  [SYNCPLAY_MESSAGE_TYPES.PLAYBACK_PAUSE]: PlaybackPausePayload;
+  [SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SEEK]: PlaybackSeekPayload;
+  [SYNCPLAY_MESSAGE_TYPES.PLAYBACK_QUEUE]: PlaybackQueuePayload;
+  [SYNCPLAY_MESSAGE_TYPES.PLAYBACK_SYNC]: PlaybackSyncPayload;
+  [SYNCPLAY_MESSAGE_TYPES.CHAT]: ChatPayload;
+  [SYNCPLAY_MESSAGE_TYPES.TYPING]: TypingPayload;
+  [SYNCPLAY_MESSAGE_TYPES.HOST_TRANSFER]: HostTransferPayload;
+  [SYNCPLAY_MESSAGE_TYPES.TIME_PING]: TimePingPayload;
+  [SYNCPLAY_MESSAGE_TYPES.TIME_SYNC]: Record<string, never>;
+};
+
+/**
+ * The mirror roster for the INBOUND side: the exported payload interface each
+ * `handleIncoming` arm reconstructs. The arms arrive as {@link RawMessage}
+ * (every payload field `unknown` — parse, don't cast, SPEC §2), so each
+ * handler builds its typed local ONLY from values that passed their runtime
+ * guard — replacing the pre-S-sp-012 `msg as Partial<X>` casts that named a
+ * type for the frame before validating it. This map is the routing contract
+ * the arms document against; the command/state-report arms
+ * (`playback_play`/`pause`/`seek`/`sync`, `typing`, `host_transfer`) read
+ * their fields directly off the raw record and ride the same interfaces on
+ * the outbound side above, where this client is the producer.
+ */
+export type SyncPlayInboundPayloadByType = {
+  [SYNCPLAY_MESSAGE_TYPES.GROUP_STATE]: GroupStatePayload;
+  [SYNCPLAY_MESSAGE_TYPES.GROUP_LIST]: GroupListResponsePayload;
+  [SYNCPLAY_MESSAGE_TYPES.CHAT]: ChatBroadcastPayload;
+  [SYNCPLAY_MESSAGE_TYPES.PLAYBACK_QUEUE]: QueueBroadcastPayload;
+  [SYNCPLAY_MESSAGE_TYPES.HOST_ELECT]: HostElectPayload;
+  [SYNCPLAY_MESSAGE_TYPES.TIME_PONG]: TimePongPayload;
+  [SYNCPLAY_MESSAGE_TYPES.TIME_SYNC]: TimeSyncPayload;
+  [SYNCPLAY_MESSAGE_TYPES.ERROR]: ErrorPayload;
+  [SYNCPLAY_MESSAGE_TYPES.INFO]: InfoPayload;
+};
+
 /**
  * A decoded raw message: the receiver-side envelope plus arbitrary payload
  * fields. Built on `WireEnvelope` (not `BaseMessage`) because decoding
