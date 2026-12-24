@@ -667,7 +667,14 @@ describe('deferred-lane era-cite + TOC currency', () => {
 describe('review-cure: SPEC §4.6 error-field truth (Major 1)', () => {
   it('states error_code as the only field live emitters set', () => {
     expect(SPEC).toContain('the ONLY field live emitters set');
-    expect(SPEC).toMatch(/`SyncPlayManager\.php:2025-2028`/);
+    // Cite rotated 2026-12-24 by phlix-server__auth::S-auth-052 (finding
+    // phlix-server-auth-072): the §4.6 `sendError` delegate reads at
+    // `SyncPlayManager.php:2280-2283` at phlix-server @ 4c5bd6a0, and the
+    // sentence keeps the old `:2025-2028` window as its era history only.
+    // Same law as the revision-stamp pin above — a cite rotation re-blesses
+    // this pin in the same commit, so the pin now anchors the CURRENT
+    // coordinate and the stale one is no longer the thing under test.
+    expect(SPEC).toMatch(/`SyncPlayManager\.php:2280-2283`/);
     // The MUST itself is operative consumer law (client.ts reads the pair in
     // this order) and survives the cure verbatim:
     expect(SPEC).toMatch(/Clients MUST read `error_code` first, then fall back to `code`/);

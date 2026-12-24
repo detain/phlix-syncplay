@@ -89,7 +89,13 @@ Every message — inbound or outbound — is a single flat JSON object:
 
 > **`protocol_version` receive law (observed; era `phlix-server` @ `735dba9b`;
 > S-sp-004 re-measure of the `98d7f691` block — the server's arms rotated at
-> SRV-46 + auth-053 since that stamp and the prose had not followed).**
+> SRV-46 + auth-053 since that stamp and the prose had not followed.
+> RE-MEASURED 2026-12-24 for finding phlix-server-auth-070 against
+> `phlix-server` @ `4c5bd6a0`: the arms are identical at that tip — the
+> `isset`-keyed guard is `MessageHandler.php:191-205`, refusing on
+> `!is_int || < 1 || > PROTOCOL_VERSION` and answering at `:199-202`, ahead of
+> any data-unwrap — so the shipped posture described below stands unchanged and
+> this section needs no rewrite, only the stamp.)**
 > A receiver MUST NOT act on a frame whose `protocol_version` it does not
 > understand, and MUST say so where the carrier has an error channel. The two
 > live carriers do this differently today, and both behaviors are shipped truth:
@@ -880,7 +886,10 @@ is_stable: boolean         (server TimeSync::isSyncStable())
 > CURRENCY-ROTATED 2026-12-23 by `S-sp-004`, finding phlix-syncplay-023, to
 > `phlix-server` @ `735dba9b` — the "dead twice over" premise below was true at
 > `262f01d3` and is superseded by S-server-auth-26; the consumer law it
-> protects still stands).**
+> protects still stands. RE-VERIFIED 2026-12-24 for finding phlix-server-auth-027
+> against `phlix-server` @ `4c5bd6a0`: every server-side coordinate below reads
+> at the same line at that tip, so the numbers are unchanged and the era pin is
+> not rotted.)**
 > The server-side estimator these four fields read is now FED, but not by the
 > path the original note described. `handleTimePing()`
 > (`src/Session/SyncPlay/SyncPlayManager.php:1512-1518`) sends the byte-identical
@@ -927,7 +936,7 @@ is_stable: boolean         (server TimeSync::isSyncStable())
 > only while that member pings — not a measurement of the client's clock against
 > the server's, and each client's own §5 ping/pong estimator remains THE
 > measurement path: this library's `handleTimeSync()`
-> (`src/client.ts:3442`, forward at `:3491-3499`) hands the validated frame to
+> (`src/client.ts:3603`, forward at `:3653-3661`) hands the validated frame to
 > `onTimeSync` and never
 > feeds it into its own `TimeSync`. The process-wide aggregate surfaces in the
 > server-internal `getStats()` snapshot as `time_sync_status`
@@ -949,8 +958,8 @@ details?: object
 > is defensive tolerance for stale senders, not a second live channel: today
 > the wire carries `error_code` on BOTH carriers. Every `:8097` error path
 > funnels through `Messages::error`, and `SyncPlayManager::sendError`
-> (`SyncPlayManager.php:2025-2028`) is a pure delegate to it (era
-> `phlix-server` @ `98d7f691`, re-verified byte-identical at `8ebd9830`).
+> (`SyncPlayManager.php:2280-2283` @ `4c5bd6a0`; the `98d7f691`/`8ebd9830`
+> pass read it at `:2025-2028`) is a pure delegate to it.
 > The historical split in which `sendError` emitted a bare `code` is RETIRED —
 > a consumer that consults only `error_code` sees every frame either carrier
 > actually produces today.
@@ -958,21 +967,44 @@ details?: object
 > **Code vocabulary — registry SSOT, two families on the wire.** The dotted
 > codes (`syncplay.*`, `hub.*`) are registry members: their values have exactly
 > one source of truth, the `@phlix/contracts` error-codes registry — no repo
-> mints a dotted code locally; additions cascade through contracts. On `:8097`
-> the join/create/leave/queue refusals already ride their registry twins —
-> `syncplay.invalid_password`, `syncplay.group_full`,
-> `syncplay.group_limit_reached`, `syncplay.group_not_found`,
-> `syncplay.create_failed`, `syncplay.join_failed`, `syncplay.leave_failed`,
-> `syncplay.queue_limit_exceeded` (`SyncPlayManager.php` R17-04/W2 twin-flip
-> path, which retired the legacy SCREAMING join aliases, @ `6437e318`). The
-> SCREAMING_SNAKE values still sent on that WS (`NOT_HOST`, `NOT_IN_GROUP`,
-> `NOT_AUTHENTICATED`, `UNKNOWN_MESSAGE`) are the per-handler codes that
-> predate the registry. Consumers that localize error UI MUST localize BY
-> CODE, never by the English `message` string — §8.3's display-string law
-> covers `message` verbatim. **Known gap (documented, not mints):** the REST
-> carriers answer join/create refusals with a bare `{error: string}` — no code
-> at all — so a REST-side refusal has no machine-readable key today. This note
-> documents the two-family shape; it mints no values.
+> mints a dotted code locally; additions cascade through contracts. Enumerated
+> against the shipped `:8097` emitters (era `phlix-server` @ `4c5bd6a0`,
+> registry era `phlix-contracts` @ `c834ef4`), the wire carries exactly these
+> values, and nothing else:
+>
+> - **Dotted — the W2-promoted join/create/leave/queue family (all eight
+>   registered members fire):** `syncplay.create_failed`
+>   (`SyncPlayManager.php:2065`, `:2088`), `syncplay.join_failed` (`:2118`,
+>   `:2157`-`:2169`), `syncplay.leave_failed` (`:2212`),
+>   `syncplay.group_limit_reached` (`:765`), `syncplay.group_not_found`
+>   (`:869`), `syncplay.invalid_password` (`:927`; the throttle arm re-wraps it
+>   as `syncplay.join_failed` once the tally trips, `:2158`-`:2173` — §8.2),
+>   `syncplay.group_full` (`:933`), `syncplay.queue_limit_exceeded` (`:1399`,
+>   `:1415`). The specific twin is promoted only where the failure carries an
+>   `error_code`; the coarse `syncplay.create_failed` / `syncplay.join_failed`
+>   wrap stays the fallback.
+> - **SCREAMING_SNAKE — the per-handler codes that predate the registry:**
+>   `NOT_AUTHENTICATED` (connection-level gate `MessageHandler.php:179` plus
+>   every server-derived-identity arm, e.g. `SyncPlayManager.php:1169`,
+>   `:1918`), `NOT_IN_GROUP` (`:1177` and siblings), `NOT_HOST` (`:1182` and
+>   siblings), `UNKNOWN_MESSAGE` (`:679`), `INVALID_NEW_HOST` (`:1657`),
+>   `MEMBER_NOT_FOUND` (`:1662`), `SAME_HOST` (`:1667`), `HANDLER_ERROR`
+>   (`MessageHandler.php:284` — the R17-03 fixed generic reply, logged cause
+>   server-side, exception text never on the wire), and
+>   `PROTOCOL_VERSION_MISMATCH` (`MessageHandler.php:200`, §2's version law).
+>
+> The registry's remaining SCREAMING members — `CREATE_FAILED`, `JOIN_FAILED`,
+> `LEAVE_FAILED` — are **retired aliases**: they stay declared so a stale client
+> can map them, but the R17-04/W2 twin-flip stopped emitting them
+> (`SyncPlayManager.php:2086`, `:2178`, `:2209` — "no longer emitted; the dotted
+> registry twin is the wire value", message prose byte-identical). A consumer
+> MUST NOT expect any of the three from a current server. Consumers that
+> localize error UI MUST localize BY CODE, never by the English `message`
+> string — §8.3's display-string law covers `message` verbatim. **Known gap
+> (documented, not mints):** the REST carriers answer join/create refusals with
+> a bare `{error: string}` — no code at all — so a REST-side refusal has no
+> machine-readable key today. This note enumerates the shipped two-family
+> shape; it mints no values.
 
 `syncplay_info` (server → client)
 ```
@@ -1525,8 +1557,30 @@ frame is otherwise parsed whole into memory.
 
 | Endpoint | CURRENT law | Notes |
 |----------|-------------|-------|
-| Server direct WS `:8097` | **SHIPPED three-carrier resolution** (era phlix-server `262f01d3`): (1) the `Sec-WebSocket-Protocol: bearer, <jwt>` **two-entry subprotocol is PREFERRED** (priority 1, the estate TARGET); (2) the `phlix_session` session cookie RIDES THIRD (`AuthController.php:47` names the jar) — a same-origin browser socket sends it automatically so a hosted SPA needs no explicit credential — but only past the strict state-changing request-origin gate (`CookiePolicy::stateChangingRequestOriginAllowed`, `phlix-server/src/Auth/CookiePolicy.php:273-280`: byte-exact host, both-or-neither ports, both `Origin` and `Referer` absent FAILS CLOSED, `Sec-Fetch-Site: cross-site` belt rejects first), and a cookie-authenticated handshake is answered **NO** `bearer` marker on the 101 (`WebSocketServer.php:860-862`); (3) the legacy `?token=<jwt>` query is **REFUSED BY DEFAULT since CP-024 PHASE B** — an opt-in ladder decides every query handshake: EXPLICIT ENV `PHLIX_WS_QUERY_TOKEN` (restart-class; among SET values only exact `deny` denies — a misspelled value fails OPEN to allow) **>** ADMIN ROW `auth.ws_query_token` (allow/deny enum read LIVE per handshake, so a flip lands on the next connection; an unusable or unreadable row normalizes to DENY with a bounded warning that never logs the stored value) **>** shipped **DENY**, the only shipped default. Law SSOT `SyncPlayAuthMiddleware::resolveHandshakeToken()` — `phlix-server/src/Server/WebSocket/SyncPlayAuthMiddleware.php:578-605` (docblock `:535-577`); gate ladder SSOT `QueryTokenGatePolicy::allowsQueryCarrier()` — `phlix-server/src/Server/WebSocket/QueryTokenGatePolicy.php:125-162` (precedence docblock `:35-63`, row key const `:87`); handshake gate `phlix-server/src/Server/WebSocket/WebSocketServer.php:741-830`. Full law doc: phlix-server `docs/dev/WEBSOCKET_AUTH_CARRIERS.md` @ `262f01d3`. | Missing/invalid/expired credential still rejects **pre-101** (§8.1), and a query-gate refusal removes the connection and closes **before** the 101 with no envelope — zero new wire codes (`WebSocketServer.php:800-818`). The env tier wins BOTH directions (deny outranks a row-allow; allow outranks a row-deny as the straggler hatch), and the gate never runs for a bearer or admitted-cookie leg (CP-006 precedence). Bearer and query present with **different** credentials also rejects pre-101 (pool removal + reap + redacted forensics warn, `WebSocketServer.php:762-777`) — the law sits EXACTLY between the two EXPLICIT carriers: the ambient cookie may be stale, so an explicit credential silently outranks it (priority IS the disclosure), and a refused cookie never blocks the query carrier. A client that **offered** `bearer` and passed is answered `Sec-WebSocket-Protocol: bearer` on the 101 — marker only, never the token, and gated on the offer (`WebSocketServer.php:829`, `:858-869`; echo const `SyncPlayAuthMiddleware.php:77`). Reject logs pass through `redactTokenQuery` (`SyncPlayAuthMiddleware.php:636-641`), masking every `token=` param case-insensitively. New clients MUST dial the bearer form; `?token=` is legacy opt-in-only. |
+| Server direct WS `:8097` | **SHIPPED three-carrier resolution** (era phlix-server `262f01d3`): (1) the `Sec-WebSocket-Protocol: bearer, <jwt>` **two-entry subprotocol is PREFERRED** (priority 1, the estate TARGET); (2) the `phlix_session` session cookie RIDES THIRD (`AuthController.php:47` names the jar) — a same-origin browser socket sends it automatically so a hosted SPA needs no explicit credential — but only past the strict state-changing request-origin gate (`CookiePolicy::stateChangingRequestOriginAllowed`, `phlix-server/src/Auth/CookiePolicy.php:273-280`: byte-exact host, both-or-neither ports, both `Origin` and `Referer` absent FAILS CLOSED, `Sec-Fetch-Site: cross-site` belt rejects first), and a cookie-authenticated handshake is answered **NO** `bearer` marker on the 101 (`WebSocketServer.php:860-862`); (3) the legacy `?token=<jwt>` query is **REFUSED BY DEFAULT since CP-024 PHASE B** — an opt-in ladder decides every query handshake: EXPLICIT ENV `PHLIX_WS_QUERY_TOKEN` (restart-class; **REFUSE-ALL-NOT-ALLOW since phlix-server-auth-050, 2026-12-01** — of SET values only `allow` or `true` (case- and trim-tolerant) allow, `deny` refuses, and EVERY other word — `off`, `false`, `0`, `disabled`, any misspelling — refuses FAIL CLOSED with one bounded boot warning that names the knob and never its bytes; the PHASE A vocabulary this replaced, in which exact `deny` was the only denier and garbage failed OPEN to allow, is RETIRED — see the env-law note under this table) **>** ADMIN ROW `auth.ws_query_token` (allow/deny enum read LIVE per handshake, so a flip lands on the next connection; an unusable or unreadable row normalizes to DENY with a bounded warning that never logs the stored value) **>** shipped **DENY**, the only shipped default. Law SSOT `SyncPlayAuthMiddleware::resolveHandshakeToken()` — `phlix-server/src/Server/WebSocket/SyncPlayAuthMiddleware.php:578-605` (docblock `:535-577`); gate ladder SSOT `QueryTokenGatePolicy::allowsQueryCarrier()` — `phlix-server/src/Server/WebSocket/QueryTokenGatePolicy.php:125-162` (precedence docblock `:35-63`, row key const `:87`); handshake gate `phlix-server/src/Server/WebSocket/WebSocketServer.php:741-830`. Full law doc: phlix-server `docs/dev/WEBSOCKET_AUTH_CARRIERS.md` @ `262f01d3`. | Missing/invalid/expired credential still rejects **pre-101** (§8.1), and a query-gate refusal removes the connection and closes **before** the 101 with no envelope — zero new wire codes (`WebSocketServer.php:800-818`). The env tier wins BOTH directions (deny outranks a row-allow; allow outranks a row-deny as the straggler hatch), and the gate never runs for a bearer or admitted-cookie leg (CP-006 precedence). Bearer and query present with **different** credentials also rejects pre-101 (pool removal + reap + redacted forensics warn, `WebSocketServer.php:762-777`) — the law sits EXACTLY between the two EXPLICIT carriers: the ambient cookie may be stale, so an explicit credential silently outranks it (priority IS the disclosure), and a refused cookie never blocks the query carrier. A client that **offered** `bearer` and passed is answered `Sec-WebSocket-Protocol: bearer` on the 101 — marker only, never the token, and gated on the offer (`WebSocketServer.php:829`, `:858-869`; echo const `SyncPlayAuthMiddleware.php:77`). Reject logs pass through `redactTokenQuery` (`SyncPlayAuthMiddleware.php:636-641`), masking every `token=` param case-insensitively. New clients MUST dial the bearer form; `?token=` is legacy opt-in-only. |
 | Hub SyncPlay relay `:8804` | `Sec-WebSocket-Protocol: bearer, <token>` **two-entry subprotocol** (or `Authorization: Bearer` header) **only** — a `?token=` query is refused (S237; era phlix-hub `b7ad2a3e`): the reader is `ClientRelayWorker::extractClientToken()` called at `phlix-hub/src/SyncPlay/SyncPlayRelayWorker.php:907` (carrier law docblock `:67-70`; the `$_GET['token']` it replaced was doubly broken — insecure by placement, and Workerman 5 never populates `$_GET`). The relay runs **no** cookie arm — the `:8804` surface admits no `phlix_session` jar and stays bearer-subprotocol-only by design. JS clients: `new WebSocket(url, ['bearer', token])`. | The 101 echo answers with the `bearer` marker only — never the token, and only to a client that OFFERED the bearer subprotocol (an `Authorization`-header-only dial gets no echo): `phlix-hub/src/SyncPlay/SyncPlayRelayWorker.php:925-956` (consts `:223`, `:231`). |
+
+**The env tier is refuse-all-not-allow (phlix-server-auth-026; cured server-side
+by phlix-server-auth-050, 2026-12-01).** `PHLIX_WS_QUERY_TOKEN` is read once at
+boot (restart-class) and adjudicated by `QueryTokenGatePolicy::envTierAllows()` —
+`phlix-server/src/Server/WebSocket/QueryTokenGatePolicy.php:199-213` (precedence
+docblock `:35-63`), era `phlix-server` @ `4c5bd6a0`. Of the SET values only
+`allow` or `true` allow — case- and trim-tolerant, so `ALLOW` and ` deny ` land
+exactly where spelled — `deny` refuses, and **every other word refuses**: `off`,
+`false`, `0`, `disabled`, any typo all deny, each with one bounded boot warning
+that names the knob and never the operator's bytes (`logUnrecognizedEnv()`,
+`:223`). The vocabulary this replaced (PHASE A: exact `deny` the only denier,
+anything unrecognized failing OPEN to allow) inverted the intent of an operator
+who spelled the knob like a boolean — an attempted disable became an allow at a
+security gate — and fail-closed is the only direction a typo may point there.
+**Operator consequence:** a misspelled value is a DENY, never a silent allow, so
+a host that believes it opted the legacy `?token=` carrier in and finds it
+refused should check the boot log for that warning rather than assume the value
+took. The admin-row tier beneath it already denied on anything unusable
+(`allowsQueryCarrier()`, `:148-187`; the `auth.ws_query_token` row key const
+`:99`), and shipped PHASE B default stays DENY. The estate law doc
+`phlix-server/docs/dev/WEBSOCKET_AUTH_CARRIERS.md` §"The query-carrier gate"
+carries the same posture — this spec and that doc are now on the same side.
 
 **Room-vocabulary dialect on `:8804` (owner decision #14, phlix-hub
 `cc1e128`).** The relay's room lane now serves this canonical §3 catalog. A
@@ -1645,13 +1699,13 @@ reads against the commit it was actually observed in.
 | Queue length | 1000 | `GroupState.php:128` (`MAX_QUEUE_SIZE`), enforced append :907 / wholesale-set `SyncPlayManager.php:1266-1272` | `syncplay.queue_limit_exceeded` |
 | Per-member nudge rate | 1 / 1000 ms | `GroupState.php:157` (`NUDGE_COOLDOWN_MS`), `claimNudgeSlot` :875 | nudge suppressed (silent, §4.2) |
 | Inbound package size — **hub relay `:8804`** | **CAPPED** — `InboundPackageCap::MAX_INBOUND_PACKAGE_BYTES` = 10485760 (10 MiB), a repo-declared value | `phlix-hub/src/Relay/InboundPackageCap.php` (const); wired at TCP-accept through `InboundHandshakeGuard::compose()` in `src/SyncPlay/SyncPlayRelayWorker.php:631-635` (era `phlix-hub` @ `b7ad2a3e`) | vendor `Input` refuses to buffer past the cap and CLOSES the connection — no `error_code` frame; the socket dies at the boundary. The same declared cap is pinned on all four hub WS surfaces (`:8802` `RelayWorker.php:323`, `:8803` `ClientRelayWorker.php:330`, `:8804` `SyncPlayRelayWorker.php:632`, `:8805` `FederationWorker.php:338`) |
-| Inbound package size — **server direct `:8097`** | **UNCAPPED** by any estate declaration — no `maxPackageSize` write exists anywhere in `phlix-server/src/` at this era; reassembly rides whatever the Workerman vendor default in the server's own vendor tree happens to be | absence of a cap site in `phlix-server/src/Server/WebSocket/` is the observation (era `phlix-server` @ `262f01d3`) | whatever vendor behavior the inherited default carries today; a vendor bump silently moves the wire bound with no estate decision — the asymmetry the hub leg closed and the server rail has NOT (server-side declaration is `R-SP-W2-03` duty) |
+| Inbound package size — **server direct `:8097`** | **UNCAPPED by any WS-rail declaration, but no longer numberless** — the estate names the ceiling today for the HTTP rail only (S-http-28): `ListenEndpoints::DEFAULT_HTTP_MAX_PACKAGE_SIZE` = 10485760 (10 MiB). The `:8097` SyncPlay worker deliberately keeps the INHERITED vendor default — `Workerman\TcpConnection::$defaultMaxPackageSize`, numerically the same 10485760 — so the WS bound is real but vendor-owned, not an estate decision | `src/Server/Runtime/ListenEndpoints.php:97-121` (const `:121`), assigned per HTTP connection at `start.php:326-328`; the WS rail's keep-it-inherited choice is pinned by `tests/Unit/Server/Workerman/HttpRequestSizeCeilingGuardTest::test_the_websocket_rail_stays_inherited_by_decision` `:100`, and the per-rail picture is `docs/dev/REQUEST_SIZE_LIMITS.md` (era `phlix-server` @ `4c5bd6a0`) | oversized WS frames close the connection at the vendor boundary — no `error_code` frame, same as the hub leg. What this row's earlier claim ("no `maxPackageSize` write exists anywhere in `phlix-server/src/`") got wrong is ownership, not magnitude: a vendor bump still moves the WS wire bound with no estate decision, because the WS listener inherits rather than declares — the asymmetry the hub leg closed with its own const and the server's WS rail has NOT (server-side WS declaration is `R-SP-W2-03` duty) |
 | Chat message length | `MAX_CHAT_MESSAGE_BYTES` = 2048 | `GroupState.php:157` (era `phlix-server` @ `262f01d3`), enforced at the WS boundary `SyncPlayManager.php:1417-1420` (`truncateUtf8`) and again in `GroupState::addChatMessage` `:1035-1037` (`mb_strcut` belt — stored bytes are exactly the broadcast bytes) | **truncated** on a UTF-8 codepoint boundary; a body that is whitespace after truncation is dropped silently |
 | Group / member display name | `MAX_NAME_BYTES` = 128 | `GroupState.php:156` (era `phlix-server` @ `262f01d3`), enforced `SyncPlayManager::createGroup()` `:720-728` and `joinGroup()` `:827-833` (before the lookup, so the S289 idempotent-rejoin name refresh is covered too) | **refused** — the over-cap slot is named inside the existing `syncplay.create_failed` / `syncplay.join_failed` envelope; both REST and WS rails inherit the guard; no new wire codes |
 | Queue item `media_id` | `MAX_MEDIA_ID_BYTES` = 64 | `GroupState.php:158` (era `phlix-server` @ `262f01d3`), enforced in the wholesale-set parser `SyncPlayManager.php:1322-1325` | **refused all-or-nothing** (the LOW-2 law) via the existing `syncplay.queue_limit_exceeded` envelope; the current queue is left untouched |
 | Queue item `media_info` | `MAX_MEDIA_INFO_BYTES` = 4096, budgeted on the **ENCODED** size | `GroupState.php:159` (era `phlix-server` @ `262f01d3`), enforced `SyncPlayManager.php:1336-1342` | refused via the same envelope; the `json_encode` probe doubles as the representability gate (an opaque payload `json_encode` cannot represent, e.g. a decoded INF, refuses on the same arm) |
 
-The four caps above (SH-016, shipped `96a2ee90` era, re-verified at `262f01d3`) plus the hub/server package-size asymmetry replace what this subsection previously disclaimed: the field LENGTH legs and the hub's frame-size leg are shipped behavior and are now tabled; the server's own package-size declaration is not.
+The four caps above (SH-016, shipped `96a2ee90` era, re-verified at `262f01d3`) plus the hub/server package-size asymmetry replace what this subsection previously disclaimed: the field LENGTH legs and the hub's frame-size leg are shipped behavior and are now tabled; so is the server's package-size declaration — but only for the HTTP rail (S-http-28). The `:8097` WS rail's own declaration is still not shipped, and that is the asymmetry the row above now describes precisely rather than by absence.
 
 What is **not** bounded on the wire today is a per-connection COMMAND frame rate and a defined malformed-input close-code matrix. The server absorbs every inbound command frame at whatever rate a client sends (the library's `seekThrottleMs` coalescing in §9.1 is CLIENT-side pacing and relieves nothing server-side); oversized/over-long payloads and structural garbage ride the caps tabled above where one exists and are otherwise handled only by the `type`-dispatch + JSON-parse guards in §2, not by a rate budget. That remaining normative rate matrix — including any delegation to the contracts registry for shared limits — requires new enforcement across every producer (including the server's own rebroadcasts) and is deferred to the contracts wave (`R-SP-W2-03`); it is not something this lane can normalize because there is no shipped behavior to describe.
 
@@ -1847,6 +1901,28 @@ become stale and MUST be discarded before reconnecting:
    `onDisconnect()` also bumps a connection-generation counter; a `time_pong`
    without an echoed `client_time` is accepted only against a ping sent in the
    current generation (the pre-echo legacy shape stays valid within-epoch).
+
+**Server-side mirror of item 1 — the §4.5 advisory is per-member and dies with the
+membership (phlix-server-auth-027).** The `syncplay_time_sync` reply reads a
+`TimeSync` instance the server keeps per authenticated member id
+(`estimatorFor()`, `phlix-server/src/Session/SyncPlay/SyncPlayManager.php:1530-1533`
+@ `4c5bd6a0`) and feeds ONLY from that member's own `time_ping` traffic
+(`observeClientClock()` `:1551-1566`; the process-wide aggregate at `:1565` is
+`getStats()` scaffolding, not a wire frame — §4.5). That per-member entry is
+reaped at every membership-teardown site: `onConnectionClose()` `:1082` →
+`leaveGroup()` `:1099` clears it at `:1036`, and the bridge-merge and group-unindex
+arms do the same (`:470`, `:538`). So a reconnect carries NO server-side advisory
+state across the drop: the rejoined member's first `time_sync` answer is the
+constructor-fresh empty buffer — `offset_ms` 0, `latency_ms` 0, `drift_rate` 1.0,
+`is_stable` false — until it pings again on the new connection, exactly the state
+§4.5 documents for a never-pinged member. The honest-zero leg is unchanged by any
+of this: `latency_ms` is 0 for the whole life of a server-side estimator because
+the server never measures the client's network path (§4.5's field-by-field list),
+reconnect or no reconnect. One asymmetry, stated so nobody "fixes" it the wrong
+way: an authenticated member who pings WITHOUT ever joining holds its estimator
+across a socket swap — no `$memberToGroup` teardown site ever fires for it, since
+it was never indexed (`:127-134` lifecycle docblock). Recovery law is unchanged
+either way: §10.2's last step (resume `pingTime()`) is what re-feeds both sides.
 
 Pacing while connected is likewise client law, not wire shape: `pingTime()`
 with a ping outstanding MUST be ignored — a pong can only be attributed to the
