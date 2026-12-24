@@ -621,8 +621,12 @@ describe('deferred-lane era-cite + TOC currency', () => {
     // "directed means ADDRESSED" hunk landed as a normative edit without
     // rotating the stamp, reddening the staleness tripwire below; the stamp
     // moves to the calendar day of this fix commit and the pin moves with it
-    // in the same commit, same law.
-    expect(SPEC).toMatch(/\*\*Document revision:\*\* 2026-12-23/);
+    // in the same commit, same law. Re-blessed 2026-12-23 → 2026-12-24
+    // (S-sp-006): the §8.4 frame-hygiene MUST, the entropy-deferral ruling
+    // row and the transport-frame-budgets paragraph are normative additions;
+    // the stamp moves to the calendar day of this commit and the pin moves
+    // with it in the same commit, same law.
+    expect(SPEC).toMatch(/\*\*Document revision:\*\* 2026-12-24/);
   });
 
   it('stamp is not older than the last commit that touched SPEC.md (staleness tripwire)', () => {

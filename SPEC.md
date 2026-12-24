@@ -12,7 +12,7 @@ The authoritative implementation is the PHP server:
 
 `@phlix/syncplay` is the canonical JS port of that protocol.
 
-> **Document revision:** 2026-12-23 — wire era `@phlix/syncplay` v0.1.6. This
+> **Document revision:** 2026-12-24 — wire era `@phlix/syncplay` v0.1.6. This
 > stamp is rotated with every normative edit to this document (per §1 item 6's
 > era-pin discipline), so a consumer can answer "which spec revision does my
 > build conform to?" without git archaeology.
@@ -1488,6 +1488,40 @@ frame is read (`phlix-hub/src/SyncPlay/SyncPlayRelayWorker.php`
 or redact `?token=` from access logs, proxy configurations, and any error page
 that echoes the request URI. Clients MUST NOT log a dial URL that carries a
 credential — log the endpoint without its query.
+
+**Frame hygiene: never log decoded frames (finding phlix-syncplay-045).**
+Consumers MUST NOT log decoded `syncplay_*` frames or their raw JSON.
+`syncplay_group_create` / `syncplay_group_join` carry `password_hash` (§4,
+§8.2) — a replayable room gate that §10.2 records as never rotating while the
+group lives — so a frame-logger persists the room key next to the §8.2
+offline-cracking target, the same leak the dial-URL rule above exists to
+close. Log the frame `type` (and `group_id` where you need routing
+context); never the payload.
+
+> **Owner ruling — the group-secret entropy law stays deferred
+> (phlix-syncplay-045(a) disposition).** Whether group ids and group secrets
+> MUST carry a stated entropy floor is server-owner policy, not protocol law:
+> §8.2 records the question as "noted here, not ruled", and this section
+> mints no entropy MUST. The hygiene laws above (never log a credential-
+> bearing dial URL; never log decoded frames) are the protocol-side half of
+> the exposure story; the entropy floor remains an open owner item, not an
+> oversight of this document.
+
+**Transport frame budgets (finding phlix-syncplay-041).** This library
+imposes no byte budget on the wire in either direction — and the review-era
+premise that `serializeMessage` refuses >64 KiB payloads on OUTBOUND does not
+match the shipped code: `serializeMessage` is a pure `JSON.stringify`
+(`src/framing.ts`), and its only outbound refusals are the structural laws of
+§2 plus the senders' field validation. Inbound is symmetric: `handleIncoming`
+`JSON.parse`s whatever the transport hands it, before any size guard. The
+real bounds are carrier-side and tabled in §8.5: the hub `:8804` caps inbound
+packages at 10 MiB (`InboundPackageCap`; the socket dies at the boundary,
+no `error_code` frame), while the server `:8097` declares no cap of its own
+(inherited vendor default — the `R-SP-W2-03` duty). Browsers cap WebSocket
+message size at runtime; RN and Tizen stacks historically do not. Consumers
+on an unbounded transport MUST therefore cap inbound frame size at the
+transport layer before feeding bytes to `handleIncoming` — a hostile 100 MB
+frame is otherwise parsed whole into memory.
 
 | Endpoint | CURRENT law | Notes |
 |----------|-------------|-------|

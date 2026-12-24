@@ -100,10 +100,15 @@ const ws = new WebSocket('wss://phlix.example:8097/api/v1/syncplay/ws', ['bearer
 `:8097` is the SyncPlay listener — the HTTP API port has no WebSocket upgrade.
 The `Sec-WebSocket-Protocol: bearer, <jwt>` two-entry subprotocol is the
 estate target carrier; the server answers the 101 with the `bearer` marker
-only, never the token. The legacy `?token=<jwt>` query is still accepted on
-`:8097` for older client builds but **MUST NOT be added to new code paths**
-— a URL-borne credential leaks into access/proxy logs and handshake
-diagnostics.
+only, never the token. The legacy `?token=<jwt>` query is **refused by
+default** on `:8097` since CP-024 PHASE B — it rides only where an operator
+has explicitly opted it in through the gate ladder SPEC §8.4's carrier table
+documents: EXPLICIT env `PHLIX_WS_QUERY_TOKEN` > ADMIN row
+`auth.ws_query_token` (read live per handshake) > shipped **DENY**, the only
+shipped default (gate SSOT `QueryTokenGatePolicy::allowsQueryCarrier()` in
+phlix-server). Never build against it even on an opted-in host: a URL-borne
+credential leaks into access/proxy logs and handshake diagnostics, so it
+**MUST NOT be added to new code paths**.
 
 **Via hub relay — `:8804`:**
 
@@ -115,6 +120,16 @@ The hub relay speaks the same protocol but accepts the bearer subprotocol (or
 an `Authorization: Bearer` header — non-browser runtimes; SPEC §8.4) **only** —
 a `?token=` query is refused there by design. Each relay socket is
 scoped to one server (`{server_id}` in the path) and one hub account.
+
+**TLS duty on non-browser runtimes.** A browser verifies the `wss://` TLS
+chain for free; React Native (Hermes), Electron and Tizen WebSocket stacks
+historically do NOT — certificate checking there is runtime-configurable and
+has shipped disabled. Every consumer dial MUST verify the server's TLS chain
+on both `:8097` and `:8804`: no `rejectUnauthorized: false`, no
+Tizen `ignoreAllCertifications`-style hatch, no pinning bypass. The bearer
+token rides the handshake and `password_hash` rides the create/join frames
+(SPEC §8.2), so an unverified chain hands a man-in-the-middle an account
+credential and a replayable room key.
 
 ## Usage
 
@@ -422,7 +437,11 @@ socket close → client.onDisconnect() → reconnect → joinGroup(...) → resu
 **Backoff is your transport's job** (this lib schedules no periodic timers —
 the one owned-timer exception is the `sendSeek` coalescing flush, see "Command
 repeat policy"). Recommended
-recipe — exponential backoff with full jitter, capped, reset on a clean open.
+recipe — exponential backoff with full jitter on a **bounded ladder**: at
+most `MAX_ATTEMPTS` rungs, and once the ladder saturates the steady-state
+ceiling is one dial per `MAX_MS` window (jittered) — a day-long outage costs
+a trickle, never an unbounded battery/thermal retry storm (finding
+syncplay-039). Reset on a clean open.
 The recipe is **consumer-side** code: its `Math.random()` sits outside the
 module-scope purity claim above (which binds this library's `src/`, never your
 transport), and SPEC §10.3 defers to this snippet as the estate recipe. The
@@ -443,27 +462,67 @@ backoff ladder doubles per storm. (Verified against real browser WebSocket and
 `ws` behavior; an unguarded `onclose` + `onerror` pair calls
 `client.onDisconnect()` twice per drop.)
 
+**The dial itself must be bounded and reaped** (finding syncplay-015): a
+SYN-blackhole — host up, port silently dropping — fires neither `open` nor
+`close`/`error`, so an unwatchdog'd `connect()` never reaches
+`scheduleReconnect()` and the client sits in limbo forever; and a prior
+limbo'd socket left uncleaned, if its dial later succeeds against a
+hub-relay, joins as a duplicate member. The recipe arms a `DIAL_TIMEOUT_MS`
+watchdog that force-closes an unopened dial and runs the drop path itself
+(some runtimes never raise `close` for a close-during-connect), and every
+`connect()` first silences and closes any prior socket still on hand.
+
 ```ts
-const BASE_MS = 1000;   // first retry delay
-const MAX_MS = 30_000;  // cap
+const BASE_MS = 1000;         // first retry delay
+const MAX_MS = 30_000;        // ladder ceiling AND steady-state dial window
+const MAX_ATTEMPTS = 10;      // ladder rungs; past these, retry at the ceiling
+const DIAL_TIMEOUT_MS = 10_000; // dial watchdog bound (syncplay-015)
 let attempt = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let pinger: PingerHandle | null = null;       // startPinger's stop handle while the loop runs
+let ws: WebSocket | null = null;              // current socket — the next dial reaps a limbo'd one
 
 function scheduleReconnect() {
   if (timer !== null) clearTimeout(timer);    // one pending dial at a time
-  const expo = Math.min(MAX_MS, BASE_MS * 2 ** attempt);
+  const expo = Math.min(MAX_MS, BASE_MS * 2 ** Math.min(attempt, MAX_ATTEMPTS));
   const delay = Math.random() * expo;        // full jitter (consumer-side — see purity note above)
-  attempt += 1;
+  attempt += 1;                              // ladder saturates at MAX_MS — steady-state ceiling
   timer = setTimeout(connect, delay);
 }
 
 function connect() {
+  // Reap any prior socket still limbo'd BEFORE dialing (syncplay-015): detach
+  // its handlers so a late open/close on the zombie cannot double-fire the
+  // drop path or join as a duplicate member, then close it.
+  if (ws !== null) {
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    try { ws.close(); } catch { /* already dead — nothing to reap */ }
+  }
   // Carrier on every dial, reconnects included (SPEC §8.4):
-  const ws = new WebSocket(URL, ['bearer', token]);
+  ws = new WebSocket(URL, ['bearer', token]);
+  const socket = ws;
+  let opened = false;
   let dropped = false;                        // this socket's drop is counted once
-  ws.onmessage = (e) => client.handleIncoming(e.data);
-  ws.onopen = () => {
+  const onDrop = () => {
+    if (dropped) return;                      // error→close is ONE drop
+    dropped = true;
+    clearTimeout(watchdog);                   // dial answered by failure — retire the watchdog
+    if (pinger !== null) { pinger.stop(); pinger = null; } // no ticks against a dead socket
+    client.onDisconnect();                    // reset client state FIRST
+    scheduleReconnect();
+  };
+  // Dial watchdog: a blackholed dial fires neither open nor close, so bound
+  // it. On expiry force the close AND run the drop path directly — some
+  // runtimes never raise `close` for a close-during-connect (syncplay-015).
+  const watchdog = setTimeout(() => {
+    if (opened || dropped) return;
+    try { socket.close(); } catch { /* already dead */ }
+    onDrop();
+  }, DIAL_TIMEOUT_MS);
+  socket.onmessage = (e) => client.handleIncoming(e.data);
+  socket.onopen = () => {
+    opened = true;
+    clearTimeout(watchdog);                   // dial answered — retire the watchdog
     if (timer !== null) clearTimeout(timer);  // this dial won — retire its fallback
     attempt = 0;                              // reset backoff on success
     client.joinGroup(savedGroupId, savedPasswordHash);
@@ -475,15 +534,8 @@ function connect() {
       cancel: (t) => clearTimeout(t),
     }); // first round ran synchronously — window rebuilding already
   };
-  const onDrop = () => {
-    if (dropped) return;                      // error→close is ONE drop
-    dropped = true;
-    if (pinger !== null) { pinger.stop(); pinger = null; } // no ticks against a dead socket
-    client.onDisconnect();                    // reset client state FIRST
-    scheduleReconnect();
-  };
-  ws.onclose = onDrop;
-  ws.onerror = onDrop;
+  socket.onclose = onDrop;
+  socket.onerror = onDrop;
 }
 ```
 
