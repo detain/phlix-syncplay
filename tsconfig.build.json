@@ -7,7 +7,8 @@
         "rootDir": "src",
         "emitDeclarationOnly": true,
         "noUnusedLocals": false,
-        "noUnusedParameters": false
+        "noUnusedParameters": false,
+        "rewriteRelativeImportExtensions": true
     },
     "include": ["src/**/*.ts", "src/**/*.d.ts"],
     "exclude": ["test/**/*", "src/**/*.test.ts"]

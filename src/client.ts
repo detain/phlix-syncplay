@@ -31,7 +31,7 @@
  * historical divergences).
  */
 
-import { decodeMessage, encodeMessage, isCanonicalFrame, type NowFn } from './framing';
+import { decodeMessage, encodeMessage, isCanonicalFrame, type NowFn } from './framing.ts';
 import {
   PROTOCOL_VERSION,
   SYNCPLAY_MESSAGE_TYPES,
@@ -68,12 +68,12 @@ import {
   type TimeSyncState,
   type TypingPayload,
   type UnknownFrame,
-} from './messages';
+} from './messages.ts';
 import {
   MAX_ACCEPTABLE_RTT,
   TimeSync,
   timePingAllowed,
-} from './time-sync';
+} from './time-sync.ts';
 
 /** A play/pause/seek command surfaced to the consumer for local application. */
 export interface PlaybackCommand {

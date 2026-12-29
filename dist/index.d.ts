@@ -11,7 +11,7 @@
  * The server (`phlix-server` `src/Session/SyncPlay/*`) is the source of truth;
  * see SPEC.md for the full wire-protocol documentation.
  */
-export * from './messages';
-export * from './framing';
-export * from './time-sync';
-export * from './client';
+export * from './messages.ts';
+export * from './framing.ts';
+export * from './time-sync.ts';
+export * from './client.ts';

@@ -73,16 +73,42 @@
  * `/ 1000` is correct ONLY because `now()` is ms; do not feed a seconds clock.
  */
 
-/** Number of recent samples averaged for offset/latency/stability. */
+/**
+ * Number of recent samples averaged for offset/latency/stability.
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019): zero estate
+ * importers (re-verified at execution 2026-12-29 across ui/mobile/tizen/
+ * windows/console/roku); the value is the estimator's own law, not a consumer
+ * knob. The export retires in the next major per the ratified
+ * deprecate-then-remove sequence (RELEASE.md step 1); the constant itself
+ * stays — `TimeSync` keeps using it internally.
+ */
 export const OFFSET_SAMPLE_COUNT = 5;
 
-/** Samples with a round-trip time above this (ms) are discarded as unreliable. */
+/**
+ * Samples with a round-trip time above this (ms) are discarded as unreliable.
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019) — zero estate
+ * importers; retire in the next major. See {@link OFFSET_SAMPLE_COUNT}.
+ */
 export const MAX_ACCEPTABLE_RTT = 1000;
 
-/** Offset-variance threshold (ms² — variance of ms; the server's constant is the unit-less 50) below which sync is stable. */
+/**
+ * Offset-variance threshold (ms² — variance of ms; the server's constant is the
+ * unit-less 50) below which sync is stable.
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019) — zero estate
+ * importers; retire in the next major. See {@link OFFSET_SAMPLE_COUNT}.
+ */
 export const STABILITY_VARIANCE_THRESHOLD = 50;
 
-/** Scale factor applied to the window-slope drift estimate (lower = a more conservative rate; no smoothing carry exists). */
+/**
+ * Scale factor applied to the window-slope drift estimate (lower = a more
+ * conservative rate; no smoothing carry exists).
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019) — zero estate
+ * importers; retire in the next major. See {@link OFFSET_SAMPLE_COUNT}.
+ */
 export const DRIFT_CORRECTION_FACTOR = 0.1;
 
 /**
@@ -92,18 +118,33 @@ export const DRIFT_CORRECTION_FACTOR = 0.1;
  * for a forward-elapsed interval. Clamping the window-slope rate into
  * `[MIN, MAX]` is client-side hardening against noisy/forged offset sequences
  * and does not change what is sent on the wire.
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019) — zero estate
+ * importers; retire in the next major. See {@link OFFSET_SAMPLE_COUNT}.
  */
 export const DRIFT_RATE_MIN = 0.99;
 
-/** Upper bound for the drift-rate multiplier (≤1% fast). See DRIFT_RATE_MIN. */
+/**
+ * Upper bound for the drift-rate multiplier (≤1% fast). See DRIFT_RATE_MIN.
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019) — zero estate
+ * importers; retire in the next major. See {@link OFFSET_SAMPLE_COUNT}.
+ */
 export const DRIFT_RATE_MAX = 1.01;
 
-import type { NowFn } from './framing';
+import type { NowFn } from './framing.ts';
 
 /**
  * A single offset measurement. `offset` and `rtt` are in **milliseconds**;
  * `timestamp` is in **seconds** (`now() / 1000`), matching the server's
  * `microtime(true)` per-second scale used only for the drift `timeDelta`.
+ *
+ * @internal v0.2 surface diet (S-sp-018, finding syncplay-019): library-internal
+ * record — `TimeSync` keeps its sample window in this shape and exposes no
+ * public method that returns it (the `samples` field is `private`, so the
+ * declaration never hands a consumer an `OffsetSample` value). Zero estate
+ * importers; the export retires with the tuning-constant set in the next major
+ * per the ratified deprecate-then-remove sequence (RELEASE.md step 1).
  */
 export interface OffsetSample {
   offset: number;
@@ -519,6 +560,15 @@ export const PING_INTERVAL_MS = 30000;
  * @param outstanding send time of the in-flight round, or `null` when none
  * @param nowMs       current time on the same injected epoch-ms clock
  * @returns `true` when a `TIME_PING` round may start now
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019): zero estate
+ * importers, and the predicate is redundant as PUBLIC surface — both sanctioned
+ * ping paths (`SyncPlayClient.pingTime()` and {@link startPinger}) apply the
+ * §10.1 law internally, so a consumer driving either path meets it without
+ * naming the predicate. A hand-rolled loop wanting the law directly should
+ * migrate to {@link startPinger} (the taken seam) instead. The export retires
+ * in the next major; the function stays — it remains the one shared
+ * implementation inside `pingTime()` and `startPinger()`.
  */
 export function timePingAllowed(outstanding: number | null, nowMs: number): boolean {
   if (outstanding === null) {

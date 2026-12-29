@@ -131,7 +131,42 @@ describe('LW-081 — SyncPlayErrorCode re-export seam', () => {
     expect(messages).toMatch(
       /export type \{ SyncPlayErrorCode \} from ["']@phlix\/contracts["'];/,
     );
-    expect(index).toContain("export * from './messages';");
+    // Carrier pin rotated by S-sp-018 (finding syncplay-036): the dts emit now
+    // lands NodeNext-safe relative specifiers — `export * from './messages.ts'`
+    // (rewriteRelativeImportExtensions in tsconfig.build.json) — not the old
+    // extensionless `./messages`. The pin's INTENT is unchanged: index.d.ts must
+    // still star-export messages, so the contracts re-export reaches consumers
+    // through the package entry. The `.ts` spelling resolves under node16/nodenext
+    // (verified against the real dist in the DTS_NODE16_SAFE leg below); the
+    // extensionless one did NOT (TS2835 dropped the whole re-export graph).
+    expect(index).toContain("export * from './messages.ts';");
+  });
+
+  it('DTS_NODE16_SAFE: every shipped d.ts relative specifier carries an extension (syncplay-036)', () => {
+    // The node16/nodenext acceptance criterion for the surface-diet dts tweak,
+    // pinned mechanically so a rebuild that regresses to extensionless
+    // relative imports reddens HERE (the same seam L3 already reads dist text
+    // for). A relative specifier in a shipped declaration must end in a real
+    // extension; `./messages` (no extension) is TS2835 under node16/nodenext
+    // with skipLibCheck off, and TS drops the star re-export graph with it.
+    const DIST = join(REPO_ROOT, 'dist');
+    const dtsNames = ['index.d.ts', 'messages.d.ts', 'framing.d.ts', 'time-sync.d.ts', 'client.d.ts'];
+    let sawRelative = 0;
+    for (const name of dtsNames) {
+      const text = readFileSync(join(DIST, name), 'utf8');
+      // Every `from './…'` / `from "../…"` clause in the declaration files.
+      for (const m of text.matchAll(/from\s+["'](\.[^"']+)["']/g)) {
+        const spec = m[1]!;
+        sawRelative += 1;
+        expect(
+          /\.(ts|js|mjs|cjs)$/.test(spec),
+          `${name}: relative specifier ${JSON.stringify(spec)} has no resolvable extension (node16/nodenext TS2835)`,
+        ).toBe(true);
+      }
+    }
+    // Parser-alive guard (the dialectSsot zero-capture law): a regex that
+    // stopped matching must not report success on an empty set.
+    expect(sawRelative).toBeGreaterThanOrEqual(9);
   });
 
   it('L4: the runtime guard is built from the pinned catalogue and cannot drift', () => {

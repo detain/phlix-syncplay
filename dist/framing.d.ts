@@ -24,7 +24,7 @@
  * TOP-LEVEL payload field (e.g. `syncplay_info`, `Messages::info()`) and
  * survives decode UNTOUCHED (M-SYNCPLAY-02).
  */
-import { type RawMessage, type SyncPlayMessageType, type UnknownFrame } from './messages';
+import { type RawMessage, type SyncPlayMessageType, type UnknownFrame } from './messages.ts';
 /**
  * A clock source, injected so the module stays pure and deterministic.
  *
@@ -37,6 +37,15 @@ import { type RawMessage, type SyncPlayMessageType, type UnknownFrame } from './
  * tolerated on the time-sync path: `SyncPlayClient` truncates the ping's
  * `client_time` (t1) and the pong's receive time (t4) to integer ms, because
  * the server int-casts the `client_time` it echoes (SPEC section 5).
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019): zero estate
+ * importers of the NAME — every call site that needs a clock reaches this
+ * package through `SyncPlayClient`'s `now` option or a `framing` function
+ * parameter, and the structural type is trivially inlineable (`() => number`).
+ * The export retires in the next major per the ratified deprecate-then-remove
+ * sequence (RELEASE.md step 1); the type stays load-bearing internally —
+ * `encodeMessage`, `TimeSync` and `SyncPlayClient` keep typing their clock
+ * seams with it, and the CONTRACT above is unchanged by the mark.
  */
 export type NowFn = () => number;
 /**
@@ -50,6 +59,13 @@ export type NowFn = () => number;
  * @param type    A valid SyncPlay message type.
  * @param payload The message body (top-level fields).
  * @param now     Clock source for the `timestamp` field.
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019): zero estate
+ * importers — the sanctioned encode path is `SyncPlayClient`'s own senders
+ * (which call this internally); no consumer frames a canonical envelope by
+ * hand. The export retires in the next major per the ratified
+ * deprecate-then-remove sequence (RELEASE.md step 1); the function stays —
+ * `SyncPlayClient.dispatch` keeps using it.
  */
 export declare function encodeMessage(type: SyncPlayMessageType, payload: Record<string, unknown>, now: NowFn): RawMessage;
 /**
@@ -74,6 +90,14 @@ export declare function encodeMessage(type: SyncPlayMessageType, payload: Record
  * handing the `pending_command` lane compiler-false RawMessages. Since
  * S-syncplay-07 the branch runs through the exported {@link isCanonicalFrame}
  * predicate, so this function and its callers share one canonicity law.
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019): zero estate
+ * importers — the sanctioned decode path is `SyncPlayClient.handleIncoming`
+ * (which calls this internally and applies the LW-049 value law on top); no
+ * consumer decodes a frame outside the client. The export retires in the next
+ * major per the ratified deprecate-then-remove sequence (RELEASE.md step 1);
+ * the function stays — `SyncPlayClient` keeps using it, and the unwrap law
+ * documented above is unchanged by the mark.
  */
 export declare function decodeMessage(raw: unknown): RawMessage | UnknownFrame | null;
 /**
@@ -99,6 +123,14 @@ export declare function decodeMessage(raw: unknown): RawMessage | UnknownFrame |
  * stability: the predicate is public surface via `index.ts` (`export *`),
  * consumers pin this package by tag, and the estate grep proves no caller
  * outside `framing.ts`/`client.ts`/tests — so no consumer re-pin is forced.
+ *
+ * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-019): zero estate
+ * importers — `decodeMessage` applies it internally and
+ * `SyncPlayClient.handleIncoming` runs the same law at its own boundary. The
+ * export retires in the next major per the ratified deprecate-then-remove
+ * sequence (RELEASE.md step 1); the function stays — it is the one canonicity
+ * law `decodeMessage` and `handleIncoming` share (S-syncplay-07), and the
+ * vocabulary-only guarantee above is unchanged by the mark.
  */
 export declare function isCanonicalFrame(frame: {
     type: unknown;

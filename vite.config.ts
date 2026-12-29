@@ -12,6 +12,20 @@ import { resolve } from 'node:path';
 // the Tizen widget (Vite), plain <script> tags (window.PhlixSyncPlay), and
 // Node/CJS (the UMD wrapper's CommonJS branch) alike. There is no WebSocket or
 // DOM dependency: the transport and clock are injected by the consumer.
+//
+// d.ts EMIT SEAM (S-sp-018 / finding syncplay-036 — disclosed seat drift):
+// the seat names "vite.config.ts (dts emit tweak for NodeNext-safe relative
+// imports)". This build uses NO vite-plugin-dts — vite only bundles the JS
+// here; the shipped `dist/*.d.ts` come from the THIRD command of
+// package.json `build` (`tsc --declaration --emitDeclarationOnly -p
+// tsconfig.build.json`). So the NodeNext-safety tweak cannot live in this
+// file: it landed as `"rewriteRelativeImportExtensions": true` in
+// tsconfig.build.json, which makes every relative specifier in the emitted
+// declarations end in a resolvable extension (`./messages.ts` → the reader
+// resolves it under node16/nodenext; the old extensionless `./messages` was
+// TS2835 there). The mechanical acceptance pin is
+// `test/errorCodeUnion.test.ts` DTS_NODE16_SAFE, which reads the committed
+// `dist/*.d.ts` text. This file is untouched by the diet itself.
 export default defineConfig({
   build: {
     lib: {

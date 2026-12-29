@@ -29,9 +29,9 @@
  * delegate to instead of re-implementing the protocol (and re-introducing the
  * historical divergences).
  */
-import { type NowFn } from './framing';
-import { type GroupListSummaryRow, type PlaybackQueueItem, type PlaybackSyncNudge, type RawMessage, type SyncPlayGroup, type TimeSyncState, type UnknownFrame } from './messages';
-import { TimeSync } from './time-sync';
+import { type NowFn } from './framing.ts';
+import { type GroupListSummaryRow, type PlaybackQueueItem, type PlaybackSyncNudge, type RawMessage, type SyncPlayGroup, type TimeSyncState, type UnknownFrame } from './messages.ts';
+import { TimeSync } from './time-sync.ts';
 /** A play/pause/seek command surfaced to the consumer for local application. */
 export interface PlaybackCommand {
     type: 'play' | 'pause' | 'seek';

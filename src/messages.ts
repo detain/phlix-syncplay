@@ -312,9 +312,26 @@ export interface PlaybackQueueItem {
   added_by?: string | null;
 }
 
+/**
+ * The OUTBOUND `syncplay_playback_queue` request shape (host replaces the
+ * queue; SPEC §4.1). The lib's `sendQueue` ships `group_id` + `queue` only —
+ * the server derives the acting member from the authenticated connection
+ * (S289) and stamps the actor server-side.
+ */
 export interface PlaybackQueuePayload {
   group_id: string;
   queue: PlaybackQueueItem[];
+  /**
+   * @deprecated v0.2 surface diet (S-sp-018, finding syncplay-052): vestigial
+   * field — no producer in this library ever writes it (`sendQueue` ships
+   * `group_id` + `queue`), and the `:8097` server ignores any claimed
+   * `member_id` on this frame, stamping the authenticated actor instead
+   * (S289). The KEY is also absent from both live BROADCAST shapes
+   * ({@link QueueBroadcastPayload}). The property retires from the type in
+   * the next major per the ratified deprecate-then-remove sequence
+   * (RELEASE.md step 1); reading it stays legal until then and writing it
+   * changes no byte the server consults.
+   */
   member_id?: string;
 }
 

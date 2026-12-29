@@ -13,7 +13,13 @@
  * see SPEC.md for the full wire-protocol documentation.
  */
 
-export * from './messages';
-export * from './framing';
-export * from './time-sync';
-export * from './client';
+// The `.ts` extensions are load-bearing for the declaration emit
+// (tsconfig.build.json `rewriteRelativeImportExtensions`, S-sp-018 /
+// syncplay-036): with them, every relative specifier in `dist/*.d.ts` carries
+// an explicit extension (`./messages.ts`), which a node16/nodenext reader
+// resolves — the old extensionless `./messages` was TS2835 there and dropped
+// the whole re-export graph. Verified green against the real dist.
+export * from './messages.ts';
+export * from './framing.ts';
+export * from './time-sync.ts';
+export * from './client.ts';

@@ -5,6 +5,31 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- S-sp-018 (phlix-syncplay::S-sp-018, findings syncplay-019/-036/-052): v0.2
+  surface diet, deprecate leg — the zero-taker export set carries
+  `@deprecated`/`@internal` marks per the ratified sequence (RELEASE.md
+  "v0.2 surface diet"): framing standalone primitives (`encodeMessage`,
+  `decodeMessage`, `isCanonicalFrame`, `NowFn`), the `TimeSync` tuning-constant
+  set (`OFFSET_SAMPLE_COUNT`, `MAX_ACCEPTABLE_RTT`, `STABILITY_VARIANCE_THRESHOLD`,
+  `DRIFT_CORRECTION_FACTOR`, `DRIFT_RATE_MIN`, `DRIFT_RATE_MAX`), `OffsetSample`
+  and the `timePingAllowed` predicate; plus the vestigial
+  `PlaybackQueuePayload.member_id` field mark (the lib ships `group_id`+`queue`;
+  the server stamps the actor — S289). Removal is the 1.0.0 major's job; the
+  marks are the notice. Taken exports stay taken and the census was
+  re-verified at execution: `serializeMessage`, `startPinger`,
+  `PING_INTERVAL_MS`, `PingerHandle` (ui + tizen import them), the `TimeSync`
+  class (returned by `getTimeSync()`), every `*Payload` interface
+  (`test/payloadTie.test.ts` ties them) and the client verbs (runtime surface —
+  out of a type-surface diet's scope; `transferHost` has a real taker since
+  S-sp-019). The contracts REQUIRED-peer branch-(a) posture STANDS through the
+  diet. NodeNext d.ts fix (syncplay-036): `dist/*.d.ts` relative specifiers now
+  end in resolvable extensions via `rewriteRelativeImportExtensions` in
+  `tsconfig.build.json` (the seat names `vite.config.ts` — disclosed drift; the
+  dts emit is the `tsc` leg of `build`, not vite), pinned mechanically by
+  `test/errorCodeUnion.test.ts` DTS_NODE16_SAFE and its L3 carrier pin rotated
+  to the `./messages.ts` spelling. No wire change; runtime bundle exports
+  unchanged; version stays 0.1.11 until the release cut bumps it.
+
 ## [0.1.11] - 2026-12-16
 
 Release-integrity cut: folds the post-v0.1.10 range. The walk
